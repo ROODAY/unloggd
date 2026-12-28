@@ -1,4 +1,4 @@
-import type { Bootstrap, Draft, ItemAction, LetterboxdStatus, QueueItem, QueueSummary, Settings, SyncStatus } from "../shared/types";
+import type { Bootstrap, Draft, ExportStatus, ItemAction, LetterboxdStatus, QueueItem, QueueSummary, Settings, SyncStatus } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -39,5 +39,10 @@ export const api = {
   letterboxd: () => request<LetterboxdStatus>("GET", "/letterboxd"),
   uploadExport: (file: Blob) => request<LetterboxdStatus>("POST", "/letterboxd/export", file),
   refreshFeed: () => request<LetterboxdStatus>("POST", "/letterboxd/feed"),
+  exports: () => request<ExportStatus>("GET", "/exports"),
+  createExport: (ids: number[], includeSpoilers: boolean) => request<ExportStatus>("POST", "/exports", { ids, includeSpoilers }),
+  confirmExport: (id: number, failed: number[]) => request<ExportStatus>("POST", `/exports/${id}/confirm`, { failed }),
+  returnExport: (id: number) => request<ExportStatus>("POST", `/exports/${id}/return`),
+  exportFileUrl: (id: number, file: number) => `/api/exports/${id}/files/${file}`,
   updateSettings: (patch: Partial<Settings>) => request<Settings>("PATCH", "/settings", patch),
 };

@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { Draft, QueueStatus } from "../shared/types";
+import type { Draft, QueueStatus, Submission } from "../shared/types";
 
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey(),
@@ -79,6 +79,8 @@ export const letterboxdEntries = sqliteTable(
     uri: text("uri"),
     watchedDate: text("watched_date"),
     rating: real("rating"),
+    /** For entries this app submitted: when the user saved them, in Unix seconds. */
+    savedAt: integer("saved_at"),
   },
   (t) => [index("letterboxd_entries_movie").on(t.userId, t.movieId)],
 );
@@ -112,6 +114,31 @@ export const drafts = sqliteTable("drafts", {
   data: text("data", { mode: "json" }).$type<Draft>().notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
+
+/** A group of entries exported together. */
+export const batches = sqliteTable("batches", {
+  id: integer("id").primaryKey(),
+  userId: userId(),
+  createdAt: integer("created_at").notNull(),
+  status: text("status").$type<"open" | "logged" | "returned">().notNull().default("open"),
+});
+
+export const batchItems = sqliteTable(
+  "batch_items",
+  {
+    id: integer("id").primaryKey(),
+    batchId: integer("batch_id")
+      .notNull()
+      .references(() => batches.id, { onDelete: "cascade" }),
+    queueItemId: integer("queue_item_id").references(() => queueItems.id, { onDelete: "set null" }),
+    movieId: integer("movie_id").references(() => movies.id, { onDelete: "set null" }),
+    savedAt: integer("saved_at").notNull(),
+    /** The entry exactly as it was exported. */
+    data: text("data", { mode: "json" }).$type<Submission>().notNull(),
+    result: text("result").$type<"logged" | "failed">(),
+  },
+  (t) => [index("batch_items_batch").on(t.batchId)],
+);
 
 /** One browser signed in as one user. Only a hash of the cookie is kept. */
 export const sessions = sqliteTable("sessions", {

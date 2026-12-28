@@ -4,7 +4,7 @@ Finds films you've watched on Plex but haven't logged on Letterboxd, and lets yo
 
 Not affiliated with or endorsed by Letterboxd or Plex.
 
-**Status:** early development. You can sign in with Plex, leave out what's already on Letterboxd, and work through your queue. Exporting to Letterboxd isn't built yet.
+**Status:** early development. You can sign in with Plex, leave out what's already on Letterboxd, work through your queue, and export it as a file to import on Letterboxd.
 
 ## Run it
 
@@ -30,6 +30,18 @@ On the Letterboxd page, upload the zip from Letterboxd's [data settings](https:/
 - Films already on Letterboxd leave the queue. A play more than a day after your last diary date comes back as a rewatch, which you can turn off in Settings.
 - Films on Letterboxd with no diary date go to "Add dates" when Plex has one.
 - Films match by TMDB ID when the feed gives one, or by exact title and year. Near matches are listed on the Letterboxd page and left out of the queue. To do: settle them by TMDB ID if Letterboxd approves API access, or by asking you if not.
+
+## Exporting
+
+Films you save collect on the Saved page. Nothing reaches Letterboxd until you import the file yourself:
+
+1. Choose films and export them. Large exports are split to stay under Letterboxd's limits of 1 MB and 1,900 films a file.
+2. Import the file at https://letterboxd.com/import/ and check the list it shows. Letterboxd can't undo an import.
+3. Confirm in the app. Only then do films count as logged. Untick any that didn't import, or put the whole export back.
+
+The file can't carry Likes or mark a review as having spoilers. Reviews with spoilers are held back unless you include them, and the app lists what to add by hand. Without a date, tags and "watched before" are left out too. Everything stays saved in the app.
+
+The files follow Letterboxd's [import format](https://letterboxd.com/about/importing-data/), not a spreadsheet's. Avoid opening them in one: text starting with `=` could run as a formula.
 
 ## Settings
 

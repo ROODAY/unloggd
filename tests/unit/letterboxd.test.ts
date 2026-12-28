@@ -86,6 +86,14 @@ describe("matching", () => {
     expect(run([plex(1, "Heat", 1995)], [logged("Casino", 1995)])).toEqual({ matches: [], unsure: [] });
   });
 
+  it("reports films released under another title", () => {
+    const unsure = (a: string, b: string, year = 2001) => run([plex(1, a, year)], [logged(b, year)]).unsure;
+    expect(unsure("Harry Potter and the Sorcerer's Stone", "Harry Potter and the Philosopher's Stone")).toEqual([1]);
+    expect(unsure("Star Wars: Episode VIII - The Last Jedi", "Star Wars: The Last Jedi")).toEqual([1]);
+    expect(unsure("The Star Wars Holiday Special", "Star Wars")).toEqual([]);
+    expect(unsure("Kung Fu Panda 4", "The Fantastic 4: First Steps")).toEqual([]);
+  });
+
   it("never joins films whose IDs differ, or picks between two exact matches", () => {
     expect(run([plex(1, "Pinocchio", 2022, 1)], [logged("Pinocchio", 2022, 2)])).toEqual({ matches: [], unsure: [] });
     expect(run([plex(1, "Pinocchio", 2022, 1), plex(2, "Pinocchio", 2022, 2)], [logged("Pinocchio", 2022)])).toEqual({ matches: [], unsure: [1, 2] });
