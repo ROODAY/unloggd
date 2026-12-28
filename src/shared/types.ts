@@ -1,4 +1,7 @@
-export type QueueStatus = "pending" | "skipped" | "ignored" | "ready" | "exported" | "logged";
+export type QueueStatus = "pending" | "skipped" | "ignored" | "ready" | "exported" | "logged" | "held";
+
+/** `add-dates` is for films already on Letterboxd with no diary date. */
+export type QueueKind = "main" | "add-dates";
 export type ItemAction = "save" | "skip" | "ignore" | "restore";
 
 export interface Draft {
@@ -16,10 +19,10 @@ export interface Draft {
   tags: string[];
 }
 
-/** `played` comes from Plex play history; `marked` is when a film was marked watched by hand. */
+/** `unsure` dates may come from marking a film watched rather than playing it. */
 export interface WatchOption {
   date: string;
-  kind: "played" | "marked";
+  kind: "played" | "unsure";
 }
 
 /** Fields the active submit method can't carry, with the text to show beside each. */
@@ -27,6 +30,7 @@ export type FieldNotes = Partial<Record<"like" | "spoilers" | "undated", string>
 
 export interface QueueItem {
   id: number;
+  kind: QueueKind;
   status: QueueStatus;
   movie: { id: number; title: string; year: number | null; hasPoster: boolean };
   watchOptions: WatchOption[];
@@ -45,6 +49,7 @@ export interface ItemSummary {
 
 export interface QueueSummary {
   pending: ItemSummary[];
+  addDates: ItemSummary[];
   skipped: ItemSummary[];
   ignored: ItemSummary[];
   ready: ItemSummary[];
@@ -55,6 +60,25 @@ export interface Settings {
   timeZone: string | null;
   tagEnabled: boolean;
   tagName: string;
+  /** Offer films already in the diary again when Plex shows a newer watch. */
+  rewatchOffers: boolean;
+  letterboxdUser: string | null;
+}
+
+export interface MatchQuestion {
+  movie: { id: number; title: string; year: number | null };
+  candidates: { filmKey: string; title: string; year: number | null; uri: string | null }[];
+}
+
+export interface LetterboxdStatus {
+  /** Unix seconds. Null until an export has been added. */
+  exportImportedAt: number | null;
+  films: number;
+  diaryEntries: number;
+  /** Plex films found on Letterboxd. */
+  matched: number;
+  feedError: string | null;
+  questions: MatchQuestion[];
 }
 
 export interface LibraryInfo {

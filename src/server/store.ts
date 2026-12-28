@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { buildWatchOptions, toLocalDate } from "../shared/dates";
 import { defaultDraft, draftProblem } from "../shared/draft";
 import { plexRatingToStars } from "../shared/rating";
-import type { Draft, ItemAction, ItemSummary, QueueItem, QueueStatus, QueueSummary, Settings } from "../shared/types";
+import type { Draft, ItemAction, ItemSummary, QueueItem, QueueKind, QueueStatus, QueueSummary, Settings } from "../shared/types";
 import type { Db } from "./db";
 import {
   drafts,
@@ -40,7 +40,8 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
   function getSettings(): Settings {
     const row = db.select().from(settings).where(eq(settings.userId, userId)).get();
     if (!row) throw new StoreError(404, "Settings not found.");
-    return { timeZone: row.timeZone, tagEnabled: row.tagEnabled, tagName: row.tagName };
+    const { timeZone, tagEnabled, tagName, rewatchOffers, letterboxdUser } = row;
+    return { timeZone, tagEnabled, tagName, rewatchOffers, letterboxdUser };
   }
 
   function updateSettings(patch: Partial<Settings>): Settings {
@@ -104,21 +105,19 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
     const current = getSettings();
     const plays = db.select().from(plexWatches).where(mine(plexWatches)).all();
     const state = db.select().from(plexStates).where(mine(plexStates)).get();
-    const letterboxdDates = db
-      .select()
-      .from(letterboxdEntries)
-      .where(mine(letterboxdEntries))
-      .all()
+    const logged = db.select().from(letterboxdEntries).where(mine(letterboxdEntries)).all();
+    const letterboxdDates = logged
       .flatMap((e) => (e.watchedDate ? [e.watchedDate] : []))
       .sort()
       .reverse();
     const watchOptions = buildWatchOptions(
-      plays.map((p) => p.viewedAt),
+      plays,
       state?.lastViewedAt ?? null,
       current.timeZone ?? "UTC",
     );
     return {
       id: item.id,
+      kind: item.kind,
       status: item.status,
       movie: { id: movie.id, title: movie.title, year: movie.year, hasPoster: posterSource(item.id) !== undefined },
       watchOptions,
@@ -129,7 +128,10 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
         defaultDraft({
           watchOptions,
           letterboxdDates,
-          rating: plexRatingToStars(state?.rating),
+          // Adding a date to a logged film shouldn't suggest changing the rating it has there.
+          rating:
+            (item.kind === "add-dates" ? logged.find((e) => e.rating !== null)?.rating : null) ??
+            plexRatingToStars(state?.rating),
           settings: current,
         }),
     };
@@ -137,16 +139,16 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
 
   function getQueue(): QueueSummary {
     const rows = db
-      .select({ id: queueItems.id, status: queueItems.status, title: movies.title, year: movies.year, draft: drafts.data })
+      .select({ id: queueItems.id, kind: queueItems.kind, status: queueItems.status, title: movies.title, year: movies.year, draft: drafts.data })
       .from(queueItems)
       .innerJoin(movies, eq(movies.id, queueItems.movieId))
       .leftJoin(drafts, eq(drafts.queueItemId, queueItems.id))
-      .where(and(eq(queueItems.userId, userId), eq(queueItems.kind, "main")))
+      .where(eq(queueItems.userId, userId))
       .orderBy(asc(queueItems.position))
       .all();
-    const pick = (status: QueueStatus): ItemSummary[] =>
+    const pick = (status: QueueStatus, kind?: QueueKind): ItemSummary[] =>
       rows
-        .filter((r) => r.status === status)
+        .filter((r) => r.status === status && (!kind || r.kind === kind))
         .map((r) => ({
           id: r.id,
           title: r.title,
@@ -154,7 +156,11 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
           watchDate: r.draft?.addToDiary ? r.draft.watchDate : null,
           rating: r.draft?.rating ?? null,
         }));
-    return { pending: pick("pending"), skipped: pick("skipped"), ignored: pick("ignored"), ready: pick("ready") };
+    return {
+      pending: pick("pending", "main"),
+      addDates: pick("pending", "add-dates"),
+      skipped: pick("skipped"), ignored: pick("ignored"), ready: pick("ready"),
+    };
   }
 
   function writeDraft(id: number, data: Draft) {

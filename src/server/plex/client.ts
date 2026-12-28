@@ -179,6 +179,8 @@ export interface PlexMovie {
   viewCount?: number;
   lastViewedAt?: number;
   userRating?: number;
+  /** Milliseconds. */
+  duration?: number;
 }
 
 export interface PlexPlay {

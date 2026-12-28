@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWatchOptions, hasEarlierWatch, isCalendarDate, toLocalDate } from "../../src/shared/dates";
+import { buildWatchOptions, findUncertainPlays, hasEarlierWatch, isCalendarDate, toLocalDate } from "../../src/shared/dates";
 import { defaultDraft, draftProblem, withDate } from "../../src/shared/draft";
 import { isValidRating, plexRatingToStars } from "../../src/shared/rating";
 import { addTags, suggestTags } from "../../src/shared/tags";
@@ -32,9 +32,11 @@ describe("time zones", () => {
   });
 });
 
+const play = (iso: string, certain = true) => ({ viewedAt: at(iso), certain });
+
 describe("watch options", () => {
   it("lists each local day once, most recent first", () => {
-    const plays = ["2026-11-08T14:30:00Z", "2025-01-02T12:00:00Z", "2026-11-08T23:30:00Z"].map(at);
+    const plays = ["2026-11-08T14:30:00Z", "2025-01-02T12:00:00Z", "2026-11-08T23:30:00Z"].map((iso) => play(iso));
     expect(buildWatchOptions(plays, null, "America/New_York")).toEqual([
       { date: "2026-11-08", kind: "played" },
       { date: "2025-01-02", kind: "played" },
@@ -43,11 +45,30 @@ describe("watch options", () => {
     expect(buildWatchOptions(plays, null, "Asia/Tokyo")).toHaveLength(3);
   });
 
-  it("offers the marked date only without play history", () => {
+  it("offers the last-viewed date only without play history, and never as certain", () => {
     const marked = at("2026-11-30T18:20:00Z");
-    expect(buildWatchOptions([], marked, "UTC")).toEqual([{ date: "2026-11-30", kind: "marked" }]);
-    expect(buildWatchOptions([at("2026-01-01T12:00:00Z")], marked, "UTC")).toHaveLength(1);
+    expect(buildWatchOptions([], marked, "UTC")).toEqual([{ date: "2026-11-30", kind: "unsure" }]);
+    expect(buildWatchOptions([play("2026-01-01T12:00:00Z")], marked, "UTC")).toHaveLength(1);
+    const both = [play("2026-01-01T12:00:00Z", false), play("2026-01-01T20:00:00Z")];
+    expect(buildWatchOptions(both, null, "UTC")).toEqual([{ date: "2026-01-01", kind: "played" }]);
     expect(buildWatchOptions([], null, "UTC")).toEqual([]);
+  });
+});
+
+describe("plays that can't all be real", () => {
+  const film = (movieId: number, iso: string, runtime: number | null = 7200) => ({ movieId, viewedAt: at(iso), runtime });
+  const uncertain = (plays: ReturnType<typeof film>[]) => [...findUncertainPlays(plays)].map((p) => p.movieId).sort();
+
+  it("flags films marked in bulk, but not a double feature", () => {
+    expect(uncertain([film(1, "2023-12-17T04:14:01Z"), film(2, "2023-12-17T04:14:02Z"), film(3, "2023-12-17T04:14:03Z")])).toEqual([1, 2, 3]);
+    expect(uncertain([film(1, "2026-01-01T20:00:00Z"), film(2, "2026-01-01T21:55:00Z")])).toEqual([]);
+    expect(uncertain([film(1, "2026-01-01T20:00:00Z"), film(2, "2026-01-01T20:30:00Z", 900)])).toEqual([]);
+  });
+
+  it("ignores repeats of the same film, and looks past them", () => {
+    expect(uncertain([film(1, "2026-01-01T20:00:00Z"), film(1, "2026-01-01T20:10:00Z")])).toEqual([]);
+    const plays = [film(1, "2026-01-01T20:00:00Z"), film(2, "2026-01-01T20:10:00Z"), film(2, "2026-01-01T20:11:00Z")];
+    expect(findUncertainPlays(plays).size).toBe(3);
   });
 });
 
@@ -57,7 +78,7 @@ describe("watched before", () => {
     { date: "2025-02-14", kind: "played" as const },
   ];
   const known = { watchOptions: options, letterboxdDates: [] };
-  const settings = { timeZone: "UTC", tagEnabled: true, tagName: "unlogged" };
+  const settings = { timeZone: "UTC", tagEnabled: true, tagName: "unlogged", rewatchOffers: true, letterboxdUser: null };
 
   it("is on only when an earlier watch is known", () => {
     expect(hasEarlierWatch("2026-12-13", options, [])).toBe(true);
@@ -76,7 +97,7 @@ describe("watched before", () => {
 
   it("does not prefill a marked-watched date", () => {
     const draft = defaultDraft({
-      watchOptions: [{ date: "2026-11-30", kind: "marked" }],
+      watchOptions: [{ date: "2026-11-30", kind: "unsure" }],
       letterboxdDates: [],
       rating: null,
       settings: { ...settings, tagEnabled: false },

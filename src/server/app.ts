@@ -5,6 +5,9 @@ import { isValidTimeZone } from "../shared/dates";
 import { MAX_REVIEW_LENGTH } from "../shared/draft";
 import { splitTags } from "../shared/tags";
 import type { Bootstrap, Draft, ItemAction, Settings } from "../shared/types";
+import { isMemberName } from "./letterboxd/feed";
+import type { LetterboxdService } from "./letterboxd/service";
+import { UploadError } from "./letterboxd/zip";
 import { PlexError } from "./plex/client";
 import type { PlexService } from "./plex/service";
 import { cookie, readCookie, SESSION_SECONDS, type Sessions } from "./sessions";
@@ -38,7 +41,7 @@ export interface AppOptions {
   storeFor: (userId: number) => Store;
   /** Fixed user for sample data. When set, there is no sign-in. */
   demoUserId?: number;
-  auth?: { plex: PlexService; sessions: Sessions };
+  auth?: { plex: PlexService; letterboxd: LetterboxdService; sessions: Sessions };
   /** Address people use to reach the app, needed behind a reverse proxy. */
   publicUrl?: string;
   staticDir?: string;
@@ -84,6 +87,7 @@ export function buildApp(options: AppOptions) {
 
   app.setErrorHandler((error: Error & { statusCode?: number; validation?: unknown }, _request, reply) => {
     if (error instanceof StoreError) return reply.code(error.statusCode).send({ error: error.message });
+    if (error instanceof UploadError) return reply.code(422).send({ error: error.message });
     if (error instanceof PlexError) return reply.code(502).send({ error: error.message });
     if (error.validation) return reply.code(400).send({ error: "That change has an invalid value." });
     const status = error.statusCode ?? 500;
@@ -106,7 +110,7 @@ export function buildApp(options: AppOptions) {
 
   if (auth) registerAuth(auth);
 
-  function registerAuth({ plex, sessions }: NonNullable<AppOptions["auth"]>) {
+  function registerAuth({ plex, letterboxd, sessions }: NonNullable<AppOptions["auth"]>) {
     app.post("/api/auth/plex", async (request, reply) => {
       const origin = options.publicUrl ?? `http://${request.headers.host}`;
       const started = await plex.startSignIn(new URL("/api/auth/plex/return", origin).href);
@@ -138,6 +142,45 @@ export function buildApp(options: AppOptions) {
       reply.header("Set-Cookie", cookie(SESSION_COOKIE, "", 0, secure));
       return { ok: true };
     });
+
+    app.addContentTypeParser("application/zip", { parseAs: "buffer", bodyLimit: 20 * 1024 * 1024 }, (_request, body, done) =>
+      done(null, body),
+    );
+    app.get("/api/letterboxd", async (request) => letterboxd.status(userId(request)));
+    app.post<{ Body: Buffer }>("/api/letterboxd/export", { bodyLimit: 20 * 1024 * 1024 }, async (request) => {
+      const id = userId(request);
+      if (!Buffer.isBuffer(request.body)) throw new StoreError(415, "Upload the zip file from Letterboxd.");
+      letterboxd.importExport(id, request.body);
+      return letterboxd.status(id);
+    });
+    app.post("/api/letterboxd/feed", async (request) => {
+      const id = userId(request);
+      await letterboxd.refreshFeed(id);
+      return letterboxd.status(id);
+    });
+    app.post<{ Body: { movieId: number; filmKey: string; same: boolean } }>(
+      "/api/letterboxd/matches",
+      {
+        schema: {
+          body: {
+            type: "object",
+            additionalProperties: false,
+            required: ["movieId", "filmKey", "same"],
+            properties: {
+              movieId: { type: "integer" },
+              filmKey: { type: "string", maxLength: 1000 },
+              same: { type: "boolean" },
+            },
+          },
+        },
+      },
+      async (request) => {
+        const id = userId(request);
+        const { movieId, filmKey, same } = request.body;
+        if (!letterboxd.answer(id, movieId, filmKey, same)) throw new StoreError(404, "That question has already been answered.");
+        return letterboxd.status(id);
+      },
+    );
 
     app.get("/api/sync", async (request) => plex.status(userId(request)));
     app.post("/api/sync", async (request) => {
@@ -222,6 +265,8 @@ export function buildApp(options: AppOptions) {
             timeZone: { type: "string", maxLength: 100 },
             tagEnabled: { type: "boolean" },
             tagName: { type: "string", maxLength: 200 },
+            rewatchOffers: { type: "boolean" },
+            letterboxdUser: { type: ["string", "null"], maxLength: 40 },
           },
         },
       },
@@ -236,7 +281,16 @@ export function buildApp(options: AppOptions) {
         if (names.length !== 1) throw new StoreError(422, "Enter one tag, without commas.");
         patch.tagName = names[0]!;
       }
-      return storeOf(request).updateSettings(patch);
+      if (patch.letterboxdUser !== undefined) {
+        patch.letterboxdUser = patch.letterboxdUser?.trim() || null;
+        if (patch.letterboxdUser && !isMemberName(patch.letterboxdUser)) {
+          throw new StoreError(422, "Letterboxd usernames only have letters, numbers and underscores.");
+        }
+      }
+      const saved = storeOf(request).updateSettings(patch);
+      // Both of these change which films belong in the queue.
+      if (patch.timeZone !== undefined || patch.rewatchOffers !== undefined) auth?.letterboxd.rebuild(userId(request));
+      return saved;
     },
   );
 

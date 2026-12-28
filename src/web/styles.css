@@ -195,3 +195,10 @@ kbd { font: .8rem ui-monospace, monospace; background: var(--panel); border-radi
 .sync summary { cursor: pointer; }
 .sync ul { margin: .25rem 0 0; padding-left: 1.2rem; }
 @media (max-width: 700px) { .sync { padding: 0 1rem .75rem; } }
+
+.banner { background: var(--panel-dark); border-radius: 4px; padding: .7rem 1rem; margin-bottom: .75rem; font-size: .95rem; }
+.page section > * + * { margin-top: .6rem; }
+.question { background: var(--panel-dark); border-radius: 4px; padding: 1rem; }
+.page input[type="file"] { background: none; color: var(--text); padding: 0; }
+nav { flex-wrap: wrap; row-gap: 0; }
+@media (max-width: 700px) { .banner { border-radius: 0; } }

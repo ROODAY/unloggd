@@ -14,6 +14,8 @@ export const test = base.extend<{ fresh: void }, { server: { db: Db; url: string
       const app = buildApp({ storeFor: (id) => createStore(db, id), demoUserId: DEMO_USER_ID, staticDir: path.resolve("dist") });
       await app.listen({ port: 0, host: "127.0.0.1" });
       await use({ db, url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}` });
+      // Idle browser connections would otherwise hold this up for over a minute.
+      app.server.closeAllConnections();
       await app.close();
     },
     { scope: "worker" },

@@ -1,8 +1,6 @@
-import { and, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
+import { and, eq, notInArray } from "drizzle-orm";
 import type { Db } from "../db";
-import {
-  drafts, libraries, plexItems, plexServers, plexStates, plexWatches, queueItems,
-} from "../schema";
+import { libraries, plexItems, plexServers, plexWatches } from "../schema";
 import { externalIds, type PlexMovie, type PlexPlay } from "./client";
 import { findMovie, resolveMovie, type MovieInput } from "./movies";
 
@@ -11,12 +9,11 @@ export interface ServerSnapshot {
   plays: PlexPlay[];
 }
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-
 const toInput = (movie: PlexMovie): MovieInput => ({
   title: movie.title,
   year: movie.year ?? null,
   ...externalIds(movie),
+  runtime: movie.duration ? Math.round(movie.duration / 1000) : null,
 });
 
 /** Libraries with no metadata agent hold home videos, so they start switched off. */
@@ -96,66 +93,6 @@ export function saveSnapshot(db: Db, userId: number, serverId: number, snapshot:
     if (newest > 0) {
       const current = tx.select().from(plexServers).where(eq(plexServers.id, serverId)).get()?.historyCursor ?? 0;
       tx.update(plexServers).set({ historyCursor: Math.max(newest, current) }).where(eq(plexServers.id, serverId)).run();
-    }
-  });
-}
-
-/** Brings the queue in line with what Plex shows in the included libraries. */
-export function rebuildQueue(db: Db, userId: number) {
-  db.transaction((tx: Tx) => {
-    const items = tx
-      .select({ movieId: plexItems.movieId, rating: plexItems.rating, lastViewedAt: plexItems.lastViewedAt })
-      .from(plexItems)
-      .innerJoin(libraries, eq(libraries.id, plexItems.libraryId))
-      .innerJoin(plexServers, eq(plexServers.id, libraries.serverId))
-      .where(and(eq(plexServers.userId, userId), eq(libraries.included, true)))
-      .all();
-    const watches = tx
-      .select({ movieId: plexWatches.movieId, viewedAt: plexWatches.viewedAt })
-      .from(plexWatches)
-      .leftJoin(libraries, eq(libraries.id, plexWatches.libraryId))
-      .where(and(eq(plexWatches.userId, userId), or(isNull(plexWatches.libraryId), eq(libraries.included, true))))
-      .all();
-
-    // The same film on several servers: keep the latest view, and the rating that goes with it.
-    const states = new Map<number, { rating: number | null; ratedAt: number; lastViewedAt: number | null }>();
-    const latest = new Map<number, number>();
-    const seen = (movieId: number, at: number) => latest.set(movieId, Math.max(latest.get(movieId) ?? 0, at));
-    for (const item of items) {
-      const at = item.lastViewedAt ?? 0;
-      const state = states.get(item.movieId) ?? { rating: null, ratedAt: -1, lastViewedAt: null };
-      if (item.rating !== null && at > state.ratedAt) Object.assign(state, { rating: item.rating, ratedAt: at });
-      if (at > (state.lastViewedAt ?? 0)) state.lastViewedAt = at;
-      states.set(item.movieId, state);
-      seen(item.movieId, at);
-    }
-    for (const watch of watches) seen(watch.movieId, watch.viewedAt);
-
-    tx.delete(plexStates).where(eq(plexStates.userId, userId)).run();
-    for (const [movieId, { rating, lastViewedAt }] of states) {
-      tx.insert(plexStates).values({ userId, movieId, rating, lastViewedAt }).run();
-    }
-
-    for (const [movieId, at] of latest) {
-      // Most recently watched first; films with no date go last.
-      const position = -at;
-      tx.insert(queueItems)
-        .values({ userId, movieId, position })
-        .onConflictDoUpdate({ target: [queueItems.userId, queueItems.movieId, queueItems.kind], set: { position } })
-        .run();
-    }
-
-    // Drop films that no longer count as watched, unless the user has started on them.
-    const stale = tx
-      .select({ id: queueItems.id, movieId: queueItems.movieId })
-      .from(queueItems)
-      .leftJoin(drafts, eq(drafts.queueItemId, queueItems.id))
-      .where(and(eq(queueItems.userId, userId), eq(queueItems.status, "pending"), isNull(drafts.queueItemId)))
-      .all()
-      .filter((q) => !latest.has(q.movieId))
-      .map((q) => q.id);
-    for (let i = 0; i < stale.length; i += 500) {
-      tx.delete(queueItems).where(inArray(queueItems.id, stale.slice(i, i + 500))).run();
     }
   });
 }

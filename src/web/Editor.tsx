@@ -155,7 +155,7 @@ export function Editor({ item, boot, position, canGoBack, onQueue, onDone, onBac
     .filter((date) => draft.watchDate !== null && date < draft.watchDate)
     .sort()
     .at(-1);
-  const marked = watchOptions.find((o) => o.kind === "marked")?.date;
+  const unsure = watchOptions.find((o) => o.kind === "unsure")?.date;
   const toolTag = boot.settings.tagName;
 
   return (
@@ -170,6 +170,9 @@ export function Editor({ item, boot, position, canGoBack, onQueue, onDone, onBac
           <h1 id="film-title" tabIndex={-1}>
             {movie.title} {movie.year && <span className="year">{movie.year}</span>}
           </h1>
+          {item.kind === "add-dates" && (
+            <p className="hint">Already on Letterboxd with no date. Saving this adds a diary entry.</p>
+          )}
           {letterboxdDates.length > 0 && (
             <p className="hint">On Letterboxd since {formatDate(letterboxdDates.at(-1)!)}. Plex shows a newer watch.</p>
           )}
@@ -191,7 +194,7 @@ export function Editor({ item, boot, position, canGoBack, onQueue, onDone, onBac
                 {watchOptions.map((o) => (
                   <option key={o.date} value={o.date}>
                     {formatDate(o.date)}
-                    {o.kind === "marked" ? " (last viewed)" : ""}
+                    {o.kind === "unsure" ? " (not certain)" : ""}
                   </option>
                 ))}
                 <option value="custom">Custom date…</option>
@@ -220,10 +223,10 @@ export function Editor({ item, boot, position, canGoBack, onQueue, onDone, onBac
             </label>
           )}
           {draft.addToDiary && earlier && <p className="hint">Earlier watch: {formatDate(earlier)}</p>}
-          {!draft.addToDiary && marked && (
+          {!draft.addToDiary && unsure && (
             <p className="hint">
-              Plex has no play history for this film. It was last viewed, or marked watched, on {formatDate(marked)}.{" "}
-              <button type="button" className="quiet" onClick={() => chooseDate(marked)}>
+              Plex shows {formatDate(unsure)}, but that may be when it was marked watched, not when you saw it.{" "}
+              <button type="button" className="quiet" onClick={() => chooseDate(unsure)}>
                 Use that date
               </button>
             </p>

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../../src/server/app";
 import { openDb, type Db } from "../../src/server/db";
+import { LetterboxdService } from "../../src/server/letterboxd/service";
 import { externalIds, PlexAccountClient } from "../../src/server/plex/client";
 import { findMovie, resolveMovie } from "../../src/server/plex/movies";
 import { PlexService } from "../../src/server/plex/service";
@@ -16,14 +17,16 @@ import { at, sampleServers } from "../support/samplePlex";
 let db: Db;
 let plex: FakePlex;
 let service: PlexService;
+let letterboxd: LetterboxdService;
 let app: ReturnType<typeof buildApp>;
 const vault = createVault(randomBytes(32));
 
 beforeEach(async () => {
   db = openDb(":memory:");
   plex = await startFakePlex(sampleServers());
-  service = new PlexService(db, vault, new PlexAccountClient(plex.urls), { allowHttp: true, claimRetryMs: 1 });
-  app = buildApp({ storeFor: (id) => createStore(db, id), auth: { plex: service, sessions: createSessions(db) } });
+  letterboxd = new LetterboxdService(db, plex.urls.plexTv);
+  service = new PlexService(db, vault, new PlexAccountClient(plex.urls), (id) => letterboxd.rebuild(id), { allowHttp: true, claimRetryMs: 1 });
+  app = buildApp({ storeFor: (id) => createStore(db, id), auth: { plex: service, letterboxd, sessions: createSessions(db) } });
 });
 afterEach(() => plex.close());
 
@@ -115,7 +118,7 @@ describe("sync", () => {
   it("offers a film with no play history without filling in its date", async () => {
     const { store } = await signIn();
     const item = store.getItem(store.getQueue().pending[1]!.id);
-    expect(item.watchOptions).toEqual([{ date: "2026-11-30", kind: "marked" }]);
+    expect(item.watchOptions).toEqual([{ date: "2026-11-30", kind: "unsure" }]);
     expect(item.draft).toMatchObject({ addToDiary: false, watchDate: null });
   });
 

@@ -15,6 +15,13 @@
       "when": 1798476053344,
       "tag": "0001_plex",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798477113858,
+      "tag": "0002_letterboxd",
+      "breakpoints": true
     }
   ]
 }

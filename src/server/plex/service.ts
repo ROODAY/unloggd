@@ -8,7 +8,7 @@ import {
   createIdentity, findConnection, PlexError, PlexServerClient, tokenExpiry,
   type DeviceIdentity, type PlexAccountClient, type PlexResource,
 } from "./client";
-import { rebuildQueue, saveSnapshot } from "./import";
+import { saveSnapshot } from "./import";
 
 const ATTEMPT_SECONDS = 15 * 60;
 const DAY = 24 * 60 * 60;
@@ -27,6 +27,8 @@ export class PlexService {
     private readonly db: Db,
     private readonly vault: Vault,
     private readonly account: PlexAccountClient,
+    /** Called when what Plex shows for a user has changed. */
+    private readonly onChange: (userId: number) => void,
     private readonly options: { allowHttp?: boolean; claimRetryMs?: number } = {},
   ) {}
 
@@ -133,7 +135,7 @@ export class PlexService {
     const mine = this.status(userId).libraries.some((l) => l.id === libraryId);
     if (!mine) return false;
     this.db.update(libraries).set({ included }).where(eq(libraries.id, libraryId)).run();
-    rebuildQueue(this.db, userId);
+    this.onChange(userId);
     return true;
   }
 
@@ -196,7 +198,7 @@ export class PlexService {
     }
 
     await Promise.all(resources.map((resource) => this.syncServer(userId, plexId, identity, resource)));
-    rebuildQueue(this.db, userId);
+    this.onChange(userId);
     this.db.update(plexConnections).set({ lastSyncedAt: seconds(), error: null }).where(eq(plexConnections.userId, userId)).run();
   }
 

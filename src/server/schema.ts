@@ -18,6 +18,9 @@ export const settings = sqliteTable("settings", {
   timeZone: text("time_zone"),
   tagEnabled: integer("tag_enabled", { mode: "boolean" }).notNull(),
   tagName: text("tag_name").notNull(),
+  rewatchOffers: integer("rewatch_offers", { mode: "boolean" }).notNull().default(true),
+  letterboxdUser: text("letterboxd_user"),
+  exportImportedAt: integer("export_imported_at"),
 });
 
 export const movies = sqliteTable("movies", {
@@ -26,6 +29,8 @@ export const movies = sqliteTable("movies", {
   year: integer("year"),
   tmdbId: integer("tmdb_id"),
   imdbId: text("imdb_id"),
+  /** Running time in seconds, from Plex. */
+  runtime: integer("runtime"),
   /** Normalised title, for matching films that have no ID. */
   titleKey: text("title_key").notNull().default(""),
 }, (t) => [index("movies_tmdb").on(t.tmdbId), index("movies_imdb").on(t.imdbId), index("movies_title").on(t.titleKey, t.year)]);
@@ -46,6 +51,8 @@ export const plexWatches = sqliteTable(
     libraryId: integer("library_id").references(() => libraries.id, { onDelete: "set null" }),
     /** Server and history ID in Plex, so a play is never imported twice. */
     sourceKey: text("source_key"),
+    /** False when this can't be told apart from marking the film watched. */
+    certain: integer("certain", { mode: "boolean" }).notNull().default(true),
   },
   (t) => [
     uniqueIndex("plex_watches_unique").on(t.userId, t.movieId, t.viewedAt),
@@ -60,16 +67,37 @@ export const plexStates = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.movieId] })],
 );
 
+/** What the user already has on Letterboxd: one row per diary entry, or one undated row per film. */
 export const letterboxdEntries = sqliteTable(
   "letterboxd_entries",
   {
     id: integer("id").primaryKey(),
     userId: userId(),
-    movieId: movieId(),
+    /** The Plex film this was matched to, if any. Worked out again on every sync. */
+    movieId: integer("movie_id").references(() => movies.id, { onDelete: "set null" }),
+    source: text("source").$type<"export" | "feed" | "app">().notNull().default("export"),
+    title: text("title").notNull().default(""),
+    titleKey: text("title_key").notNull().default(""),
+    year: integer("year"),
+    tmdbId: integer("tmdb_id"),
+    uri: text("uri"),
     watchedDate: text("watched_date"),
     rating: real("rating"),
   },
   (t) => [index("letterboxd_entries_movie").on(t.userId, t.movieId)],
+);
+
+/** The user's answers about whether a Plex film and a Letterboxd film are the same. */
+export const matchDecisions = sqliteTable(
+  "match_decisions",
+  {
+    userId: userId(),
+    movieId: movieId(),
+    /** Normalised Letterboxd title and year. */
+    filmKey: text("film_key").notNull(),
+    same: integer("same", { mode: "boolean" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.movieId, t.filmKey] })],
 );
 
 export const tags = sqliteTable(

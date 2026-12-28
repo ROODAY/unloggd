@@ -40,18 +40,47 @@ export function isCalendarDate(value: string): boolean {
 
 /**
  * Dates to offer for a film, most recent first, one per calendar day.
- * The marked-watched date is only offered when there is no play history.
+ * Plex's last-viewed date is only offered when there is no play history.
  */
 export function buildWatchOptions(
-  playedAt: number[],
-  markedAt: number | null,
+  plays: { viewedAt: number; certain: boolean }[],
+  lastViewedAt: number | null,
   timeZone: string,
 ): WatchOption[] {
-  if (playedAt.length === 0) {
-    return markedAt === null ? [] : [{ date: toLocalDate(markedAt, timeZone), kind: "marked" }];
+  const known = plays.length > 0 || lastViewedAt === null ? plays : [{ viewedAt: lastViewedAt, certain: false }];
+  const days = new Map<string, WatchOption["kind"]>();
+  for (const { viewedAt, certain } of known) {
+    const date = toLocalDate(viewedAt, timeZone);
+    if (certain || !days.has(date)) days.set(date, certain ? "played" : "unsure");
   }
-  const dates = new Set(playedAt.map((at) => toLocalDate(at, timeZone)));
-  return [...dates].sort().reverse().map((date) => ({ date, kind: "played" }));
+  return [...days].map(([date, kind]) => ({ date, kind })).sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+/** Used when Plex doesn't give a film's running time. */
+const TYPICAL_RUNTIME = 60 * 60;
+
+/**
+ * Finds plays that can't all be real. Plex adds history rows when films are marked watched
+ * in bulk, so two different films closer together than either one's running time count as
+ * uncertain. Plex counts a film as played at 90%, hence the margin.
+ */
+export function findUncertainPlays<T extends { movieId: number; viewedAt: number; runtime: number | null }>(plays: T[]): Set<T> {
+  const sorted = [...plays].sort((a, b) => a.viewedAt - b.viewedAt);
+  const uncertain = new Set<T>();
+  const seconds = (play: T) => play.runtime ?? TYPICAL_RUNTIME;
+  sorted.forEach((play, index) => {
+    for (let i = index - 1; i >= 0; i--) {
+      const earlier = sorted[i]!;
+      const gap = play.viewedAt - earlier.viewedAt;
+      if (gap >= seconds(play) * 0.9) break;
+      if (earlier.movieId !== play.movieId && gap < seconds(earlier) * 0.9) uncertain.add(play).add(earlier);
+    }
+  });
+  return uncertain;
+}
+
+export function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** Whether Plex or Letterboxd shows a watch before the selected date. */

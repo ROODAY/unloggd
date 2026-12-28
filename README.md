@@ -4,7 +4,7 @@ Finds films you've watched on Plex but haven't logged on Letterboxd, and lets yo
 
 Not affiliated with or endorsed by Letterboxd or Plex.
 
-**Status:** early development. You can sign in with Plex and work through your queue. Importing what's already on Letterboxd, and exporting to it, aren't built yet.
+**Status:** early development. You can sign in with Plex, leave out what's already on Letterboxd, and work through your queue. Exporting to Letterboxd isn't built yet.
 
 ## Run it
 
@@ -20,6 +20,16 @@ Then open http://127.0.0.1:3414. To try it on made-up films without signing in, 
 You sign in on Plex's own page, so this app never sees your password. It reads your movie libraries, watch history and ratings from every server you can use, then checks again every 30 minutes. It never changes anything on Plex.
 
 Plex tokens are encrypted before they're stored. The key is in `data/secret.key`, unless you set `ENCRYPTION_KEY`. Keep it private, and back it up separately from the database.
+
+A film's date is only filled in when Plex recorded a play. Dates that may come from marking a film watched, including history entries for different films closer together than their running times, are offered but not filled in.
+
+## Letterboxd
+
+On the Letterboxd page, upload the zip from Letterboxd's [data settings](https://letterboxd.com/settings/data/). The app keeps your films, dates, ratings and tags, not the zip or your profile details. You can also give your username, so it checks your public RSS feed for anything newer.
+
+- Films already on Letterboxd leave the queue. A play more than a day after your last diary date comes back as a rewatch, which you can turn off in Settings.
+- Films on Letterboxd with no diary date go to "Add dates" when Plex has one.
+- Films match by TMDB ID when the feed gives one, or by exact title and year. Near matches wait for your answer.
 
 ## Settings
 

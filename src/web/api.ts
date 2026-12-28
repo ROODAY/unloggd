@@ -1,4 +1,4 @@
-import type { Bootstrap, Draft, ItemAction, QueueItem, QueueSummary, Settings, SyncStatus } from "../shared/types";
+import type { Bootstrap, Draft, ItemAction, LetterboxdStatus, QueueItem, QueueSummary, Settings, SyncStatus } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -11,8 +11,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? null : JSON.stringify(body),
+      headers:
+        body === undefined ? {} : { "Content-Type": body instanceof Blob ? "application/zip" : "application/json" },
+      body: body === undefined ? null : body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "Can't reach the server.");
@@ -35,5 +36,10 @@ export const api = {
   syncStatus: () => request<SyncStatus>("GET", "/sync"),
   sync: () => request<SyncStatus>("POST", "/sync"),
   setLibrary: (id: number, included: boolean) => request<SyncStatus>("PATCH", `/libraries/${id}`, { included }),
+  letterboxd: () => request<LetterboxdStatus>("GET", "/letterboxd"),
+  uploadExport: (file: Blob) => request<LetterboxdStatus>("POST", "/letterboxd/export", file),
+  refreshFeed: () => request<LetterboxdStatus>("POST", "/letterboxd/feed"),
+  answerMatch: (movieId: number, filmKey: string, same: boolean) =>
+    request<LetterboxdStatus>("POST", "/letterboxd/matches", { movieId, filmKey, same }),
   updateSettings: (patch: Partial<Settings>) => request<Settings>("PATCH", "/settings", patch),
 };
