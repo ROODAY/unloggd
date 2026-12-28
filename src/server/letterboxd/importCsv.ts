@@ -11,8 +11,9 @@ import type { Submission } from "../../shared/types";
 
 const HEADER = "tmdbID,imdbID,Title,Year,Rating,WatchedDate,Rewatch,Tags,Review\n";
 
-/** Letterboxd's limit is 1 MB per file. */
-export const MAX_BYTES = 1_000_000;
+/** Letterboxd's limits per file. The film count is only stated on https://letterboxd.com/import/ */
+const MAX_BYTES = 1_000_000;
+const MAX_FILMS = 1_900;
 
 function quote(text: string): string {
   if (text === "") return "";
@@ -42,18 +43,21 @@ function toRow({ title, year, tmdbId, imdbId, draft, holdReview }: Submission): 
   ].join(",")}\n`;
 }
 
-export function buildCsvFiles(entries: Submission[], maxBytes = MAX_BYTES) {
+export function buildCsvFiles(entries: Submission[]) {
   const files: string[] = [];
   let size = Infinity;
+  let count = 0;
   for (const entry of entries) {
     const row = toRow(entry);
     const bytes = Buffer.byteLength(row);
-    if (size + bytes > maxBytes) {
+    if (size + bytes > MAX_BYTES || count === MAX_FILMS) {
       files.push(HEADER);
       size = Buffer.byteLength(HEADER);
+      count = 0;
     }
     files[files.length - 1] += row;
     size += bytes;
+    count++;
   }
   const base = `${APP.name.toLowerCase()}-letterboxd`;
   return files.map((content, i) => ({ name: files.length === 1 ? `${base}.csv` : `${base}-${i + 1}-of-${files.length}.csv`, content }));

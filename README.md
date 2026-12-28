@@ -35,7 +35,7 @@ On the Letterboxd page, upload the zip from Letterboxd's [data settings](https:/
 
 Films you save collect on the Saved page. Nothing reaches Letterboxd until you import the file yourself:
 
-1. Choose films and export them. Large exports are split to stay under Letterboxd's 1 MB limit.
+1. Choose films and export them. Large exports are split to stay under Letterboxd's limits of 1 MB and 1,900 films a file.
 2. Import the file at https://letterboxd.com/import/ and check the list it shows. Letterboxd can't undo an import.
 3. Confirm in the app. Only then do films count as logged. Untick any that didn't import, or put the whole export back.
 

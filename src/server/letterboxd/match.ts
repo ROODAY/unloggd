@@ -1,3 +1,4 @@
+import { titleKey } from "../../shared/titles";
 import type { UncertainMatch } from "../../shared/types";
 
 /**
@@ -76,8 +77,21 @@ function similarity(movie: PlexFilm, a: Set<string>, film: LetterboxdFilm, b: Se
   if (movie.year === null || film.year === null || apart > 1) return 0;
   const [short, long] = [movie.titleKey, film.titleKey].sort((x, y) => x.length - y.length) as [string, string];
   if (short.length >= 5 && (long.startsWith(short) || long.endsWith(short))) return 2 - apart / 10;
+  const letters = overlap(a, b);
+  // Catches "Sorcerer's Stone" and "Philosopher's Stone", which share most words but not letters.
+  const words = overlap(wordsOf(movie.title), wordsOf(film.title));
+  return letters >= 0.8 || words >= 0.75 ? Math.max(letters, words) : 0;
+}
+
+/** Share of two sets that is common to both, from 0 to 1. */
+function overlap(a: Set<string>, b: Set<string>): number {
   let shared = 0;
-  for (const pair of a) if (b.has(pair)) shared++;
-  const score = (2 * shared) / (a.size + b.size || 1);
-  return score >= 0.8 ? score : 0;
+  for (const value of a) if (b.has(value)) shared++;
+  return (2 * shared) / (a.size + b.size || 1);
+}
+
+const SMALL_WORDS = new Set(["the", "a", "an", "of", "and", "in", "to"]);
+
+function wordsOf(title: string): Set<string> {
+  return new Set(title.split(/[^\p{L}\p{N}'’]+/u).map(titleKey).filter((word) => word && !SMALL_WORDS.has(word)));
 }

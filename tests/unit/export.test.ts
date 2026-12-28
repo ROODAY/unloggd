@@ -80,6 +80,11 @@ describe("the import file", () => {
   });
 });
 
+it("splits after 1,900 films", () => {
+  const files = buildCsvFiles(Array.from({ length: 1901 }, () => entry()));
+  expect(files.map((f) => readBack(f.content).length - 1)).toEqual([1900, 1]);
+});
+
 describe("exporting", () => {
   let db: Db;
   let store: ReturnType<typeof createStore>;
