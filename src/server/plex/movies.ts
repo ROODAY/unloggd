@@ -8,7 +8,6 @@ export interface MovieInput {
   year: number | null;
   tmdbId: number | null;
   imdbId: string | null;
-  runtime?: number | null;
 }
 
 /**
@@ -52,9 +51,8 @@ export function resolveMovie(db: Pick<Db, "select" | "insert" | "update">, input
   }
   const tmdbId = found.tmdbId ?? input.tmdbId;
   const imdbId = found.imdbId ?? input.imdbId;
-  const runtime = found.runtime ?? input.runtime ?? null;
-  if (tmdbId !== found.tmdbId || imdbId !== found.imdbId || runtime !== found.runtime) {
-    db.update(movies).set({ tmdbId, imdbId, runtime }).where(eq(movies.id, found.id)).run();
+  if (tmdbId !== found.tmdbId || imdbId !== found.imdbId) {
+    db.update(movies).set({ tmdbId, imdbId }).where(eq(movies.id, found.id)).run();
   }
   return found.id;
 }

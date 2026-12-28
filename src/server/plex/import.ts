@@ -13,7 +13,6 @@ const toInput = (movie: PlexMovie): MovieInput => ({
   title: movie.title,
   year: movie.year ?? null,
   ...externalIds(movie),
-  runtime: movie.duration ? Math.round(movie.duration / 1000) : null,
 });
 
 /** Libraries with no metadata agent hold home videos, so they start switched off. */

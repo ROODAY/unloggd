@@ -43,40 +43,15 @@ export function isCalendarDate(value: string): boolean {
  * Plex's last-viewed date is only offered when there is no play history.
  */
 export function buildWatchOptions(
-  plays: { viewedAt: number; certain: boolean }[],
+  playedAt: number[],
   lastViewedAt: number | null,
   timeZone: string,
 ): WatchOption[] {
-  const known = plays.length > 0 || lastViewedAt === null ? plays : [{ viewedAt: lastViewedAt, certain: false }];
-  const days = new Map<string, WatchOption["kind"]>();
-  for (const { viewedAt, certain } of known) {
-    const date = toLocalDate(viewedAt, timeZone);
-    if (certain || !days.has(date)) days.set(date, certain ? "played" : "unsure");
+  if (playedAt.length === 0) {
+    return lastViewedAt === null ? [] : [{ date: toLocalDate(lastViewedAt, timeZone), kind: "unsure" }];
   }
-  return [...days].map(([date, kind]) => ({ date, kind })).sort((a, b) => (a.date < b.date ? 1 : -1));
-}
-
-/** Used when Plex doesn't give a film's running time. */
-const TYPICAL_RUNTIME = 60 * 60;
-
-/**
- * Finds plays that can't all be real. Plex adds history rows when films are marked watched
- * in bulk, so two different films closer together than either one's running time count as
- * uncertain. Plex counts a film as played at 90%, hence the margin.
- */
-export function findUncertainPlays<T extends { movieId: number; viewedAt: number; runtime: number | null }>(plays: T[]): Set<T> {
-  const sorted = [...plays].sort((a, b) => a.viewedAt - b.viewedAt);
-  const uncertain = new Set<T>();
-  const seconds = (play: T) => play.runtime ?? TYPICAL_RUNTIME;
-  sorted.forEach((play, index) => {
-    for (let i = index - 1; i >= 0; i--) {
-      const earlier = sorted[i]!;
-      const gap = play.viewedAt - earlier.viewedAt;
-      if (gap >= seconds(play) * 0.9) break;
-      if (earlier.movieId !== play.movieId && gap < seconds(earlier) * 0.9) uncertain.add(play).add(earlier);
-    }
-  });
-  return uncertain;
+  const dates = new Set(playedAt.map((at) => toLocalDate(at, timeZone)));
+  return [...dates].sort().reverse().map((date) => ({ date, kind: "played" }));
 }
 
 export function addDays(date: string, days: number): string {

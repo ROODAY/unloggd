@@ -29,8 +29,6 @@ export const movies = sqliteTable("movies", {
   year: integer("year"),
   tmdbId: integer("tmdb_id"),
   imdbId: text("imdb_id"),
-  /** Running time in seconds, from Plex. */
-  runtime: integer("runtime"),
   /** Normalised title, for matching films that have no ID. */
   titleKey: text("title_key").notNull().default(""),
 }, (t) => [index("movies_tmdb").on(t.tmdbId), index("movies_imdb").on(t.imdbId), index("movies_title").on(t.titleKey, t.year)]);
@@ -51,8 +49,6 @@ export const plexWatches = sqliteTable(
     libraryId: integer("library_id").references(() => libraries.id, { onDelete: "set null" }),
     /** Server and history ID in Plex, so a play is never imported twice. */
     sourceKey: text("source_key"),
-    /** False when this can't be told apart from marking the film watched. */
-    certain: integer("certain", { mode: "boolean" }).notNull().default(true),
   },
   (t) => [
     uniqueIndex("plex_watches_unique").on(t.userId, t.movieId, t.viewedAt),

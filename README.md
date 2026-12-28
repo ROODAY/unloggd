@@ -21,7 +21,7 @@ You sign in on Plex's own page, so this app never sees your password. It reads y
 
 Plex tokens are encrypted before they're stored. The key is in `data/secret.key`, unless you set `ENCRYPTION_KEY`. Keep it private, and back it up separately from the database.
 
-A film's date is only filled in when Plex recorded a play. Dates that may come from marking a film watched, including history entries for different films closer together than their running times, are offered but not filled in.
+A film's date is filled in when it's in Plex's play history. If Plex only has a last-viewed date, it's offered but not filled in. Plex sometimes adds history entries for films that were marked watched rather than played, and the app can't tell these apart.
 
 ## Letterboxd
 

@@ -15,7 +15,7 @@ import { createSessions } from "../../src/server/sessions";
 import { createStore } from "../../src/server/store";
 import { titleKey } from "../../src/shared/titles";
 import { startFakePlex, type FakePlex } from "../support/fakePlex";
-import { at, sampleServers } from "../support/samplePlex";
+import { sampleServers } from "../support/samplePlex";
 import { makeExport, makeZip } from "../support/zip";
 
 describe("reading an export", () => {
@@ -167,20 +167,6 @@ describe("the queue", () => {
     expect(letterboxd.answer(userId, question!.movie.id, filmKey, false)).toBe(true);
     expect(pending()).toContain("Moonlight");
     expect(letterboxd.status(userId).questions).toEqual([]);
-  });
-
-  it("doesn't fill in dates from films marked watched in bulk", async () => {
-    const when = at("2026-12-26T12:00:00Z");
-    const home = plex.state.servers[0]!;
-    for (const [id, ratingKey, title] of [[20, "11", "La Haine"], [21, "12", "Unwatched"]] as const) {
-      home.history.push({ id, ratingKey, title, viewedAt: when + id, accountID: 1, librarySectionID: "1" });
-    }
-    await service.sync(userId);
-    const item = store.getItem(store.getQueue().pending.find((i) => i.title === "La Haine")!.id);
-    expect(item.watchOptions).toEqual([{ date: "2026-12-26", kind: "unsure" }]);
-    expect(item.draft.addToDiary).toBe(false);
-    add([{ name: "La Haine", year: 1995, date: "2020-01-01" }]);
-    expect(pending()).not.toContain("La Haine");
   });
 
   it("leaves saved and ignored films alone", () => {

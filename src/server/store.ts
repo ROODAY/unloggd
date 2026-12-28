@@ -111,7 +111,7 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
       .sort()
       .reverse();
     const watchOptions = buildWatchOptions(
-      plays,
+      plays.map((p) => p.viewedAt),
       state?.lastViewedAt ?? null,
       current.timeZone ?? "UTC",
     );

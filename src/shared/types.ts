@@ -19,7 +19,7 @@ export interface Draft {
   tags: string[];
 }
 
-/** `unsure` dates may come from marking a film watched rather than playing it. */
+/** `played` is in Plex's play history; `unsure` is only a last-viewed date. */
 export interface WatchOption {
   date: string;
   kind: "played" | "unsure";

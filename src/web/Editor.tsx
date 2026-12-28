@@ -194,7 +194,7 @@ export function Editor({ item, boot, position, canGoBack, onQueue, onDone, onBac
                 {watchOptions.map((o) => (
                   <option key={o.date} value={o.date}>
                     {formatDate(o.date)}
-                    {o.kind === "unsure" ? " (not certain)" : ""}
+                    {o.kind === "unsure" ? " (last viewed)" : ""}
                   </option>
                 ))}
                 <option value="custom">Custom date…</option>

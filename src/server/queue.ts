@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
-import { addDays, findUncertainPlays, toLocalDate } from "../shared/dates";
+import { addDays, toLocalDate } from "../shared/dates";
 import type { MatchQuestion, QueueKind, QueueStatus } from "../shared/types";
 import type { Db } from "./db";
 import { matchFilms, toFilmKey, type LetterboxdFilm } from "./letterboxd/match";
@@ -51,7 +51,7 @@ export function rebuildQueue(db: Db, userId: number): { questions: MatchQuestion
   });
 }
 
-/** Reads watched films from included libraries, and updates the per-film state and play certainty. */
+/** Reads watched films from included libraries, and updates the per-film state. */
 function readPlex(tx: Tx, userId: number) {
   const items = tx
     .select({ movieId: plexItems.movieId, rating: plexItems.rating, lastViewedAt: plexItems.lastViewedAt })
@@ -61,28 +61,15 @@ function readPlex(tx: Tx, userId: number) {
     .where(and(eq(plexServers.userId, userId), eq(libraries.included, true)))
     .all();
   const watches = tx
-    .select({
-      id: plexWatches.id,
-      movieId: plexWatches.movieId,
-      viewedAt: plexWatches.viewedAt,
-      certain: plexWatches.certain,
-      runtime: movies.runtime,
-    })
+    .select({ movieId: plexWatches.movieId, viewedAt: plexWatches.viewedAt })
     .from(plexWatches)
-    .innerJoin(movies, eq(movies.id, plexWatches.movieId))
     .leftJoin(libraries, eq(libraries.id, plexWatches.libraryId))
     .where(and(eq(plexWatches.userId, userId), or(isNull(plexWatches.libraryId), eq(libraries.included, true))))
     .all();
 
-  const uncertain = findUncertainPlays(watches);
-  for (const watch of watches) {
-    const certain = !uncertain.has(watch);
-    if (certain !== watch.certain) tx.update(plexWatches).set({ certain }).where(eq(plexWatches.id, watch.id)).run();
-  }
-
   /** Latest time each film was seen in any way, used for ordering. */
   const latest = new Map<number, number>();
-  /** Latest certain play of each film. */
+  /** Latest play of each film. */
   const plays = new Map<number, number>();
   const raise = (map: Map<number, number>, id: number, at: number) => map.set(id, Math.max(map.get(id) ?? 0, at));
 
@@ -98,7 +85,7 @@ function readPlex(tx: Tx, userId: number) {
   }
   for (const watch of watches) {
     raise(latest, watch.movieId, watch.viewedAt);
-    if (!uncertain.has(watch)) raise(plays, watch.movieId, watch.viewedAt);
+    raise(plays, watch.movieId, watch.viewedAt);
   }
 
   tx.delete(plexStates).where(eq(plexStates.userId, userId)).run();
