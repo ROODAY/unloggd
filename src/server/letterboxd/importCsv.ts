@@ -21,10 +21,9 @@ function quote(text: string): string {
     .replace(/\r\n?/g, "\n")
     // Control characters other than tab and line break.
     .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "")
-    .replaceAll("\\", "\\\\")
     .replaceAll('"', '\\"');
-  // How Letterboxd reads a backslash isn't documented. The space makes sure one at the
-  // end can't swallow the closing quote and run into the next row.
+  // Backslashes are only special before a quote (checked with Letterboxd's importer on
+  // 2026-12-28). The space stops one at the end from escaping the closing quote.
   return `"${escaped}${escaped.endsWith("\\") ? " " : ""}"`;
 }
 

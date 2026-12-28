@@ -17,14 +17,14 @@ const entry = (patch: Partial<Submission> = {}, draftPatch: Partial<Draft> = {})
   title: "Film", year: 2000, tmdbId: 1, imdbId: "tt1", holdReview: false, ...patch, draft: { ...draft, ...draftPatch },
 });
 
-/** Reads the format Letterboxd documents: quotes inside text are escaped with a backslash. */
+/** Reads files the way Letterboxd's importer does: a backslash is only special before a quote. */
 function readBack(csv: string): string[][] {
   const rows: string[][] = [[""]];
   let quoted = false;
   for (let i = 0; i < csv.length; i++) {
     const row = rows.at(-1)!;
     const char = csv[i]!;
-    if (quoted && char === "\\") row[row.length - 1] += csv[++i] ?? "";
+    if (quoted && char === "\\" && csv[i + 1] === '"') row[row.length - 1] += csv[++i]!;
     else if (char === '"') quoted = !quoted;
     else if (!quoted && char === ",") row.push("");
     else if (!quoted && char === "\n") rows.push([""]);
@@ -52,7 +52,7 @@ describe("the import file", () => {
   });
 
   it("never lets a trailing backslash touch the closing quote", () => {
-    expect(buildCsvFiles([entry({}, { review: "x\\" })])[0]!.content).toContain('"x\\\\ "\n');
+    expect(buildCsvFiles([entry({}, { review: "x\\" })])[0]!.content).toContain('"x\\ "\n');
   });
 
   it("removes carriage returns and control characters", () => {
