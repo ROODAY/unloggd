@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Only this computer can connect, unless .env says otherwise. See docs/setup.md.
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3414}:3414"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:

@@ -8,18 +8,26 @@ Not affiliated with or endorsed by Letterboxd or Plex.
 
 ## Run it
 
-Needs Node 22.12 or later.
+With Docker:
+
+    git clone https://github.com/ROODAY/unloggd.git
+    cd unloggd
+    docker compose up -d --build
+
+Then open http://localhost:3414. The [setup guide](docs/setup.md) covers settings, other devices, backups and updates.
+
+Without Docker, you need Node 22.12 or later:
 
     npm install
     npm run dev
 
-Then open http://127.0.0.1:3414. To try it on made-up films without signing in, use `npm run demo`; `npm run demo:reset` restores them.
+Then open http://127.0.0.1:3414. That runs it with live reload; for everyday use, run `npm run build` and then `npm start`. To try it on made-up films without signing in, use `npm run demo`; `npm run demo:reset` restores them.
 
 ## Plex
 
 You sign in on Plex's own page, so this app never sees your password. It reads your movie libraries, watch history and ratings from every server you can use, then checks again every 30 minutes. It never changes anything on Plex.
 
-Plex tokens are encrypted before they're stored. The key is in `data/secret.key`, unless you set `ENCRYPTION_KEY`. Keep it private, and back it up separately from the database.
+Plex tokens are encrypted before they're stored. The key is in `data/secret.key`, unless you set `ENCRYPTION_KEY`. Keep it private: anyone with both the key and the database can use the stored sign-ins.
 
 A film's date is filled in when it's in Plex's play history. If Plex only has a last-viewed date, it's offered but not filled in. Plex sometimes adds history entries for films that were marked watched rather than played, and the app can't tell these apart.
 
@@ -69,6 +77,8 @@ All optional, set as environment variables:
 - `PLEX_ALLOW_HTTP`: set to `1` to allow unencrypted connections to Plex servers. Your Plex token is then sent unencrypted.
 
 ## Check it
+
+GitHub Actions runs all of these, and starts the Docker image, for every pull request.
 
     npm run typecheck
     npm test

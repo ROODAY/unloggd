@@ -1,10 +1,11 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { toLocalDate } from "../shared/dates";
 import { titleKey } from "../shared/titles";
 import type { Batch, ExportStatus, Submission } from "../shared/types";
 import type { Db } from "./db";
 import { StoreError } from "./errors";
 import { buildCsvFiles } from "./letterboxd/importCsv";
-import { batches, batchItems, drafts, letterboxdEntries, movies, queueItems } from "./schema";
+import { batches, batchItems, drafts, letterboxdEntries, movies, queueItems, settings } from "./schema";
 import type { SubmitMethod } from "./submit";
 
 /** Groups of approved entries on their way to Letterboxd, for one user. */
@@ -44,7 +45,10 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
   }
 
   function files(id: number) {
-    return buildCsvFiles(findBatch(id).items.map((i) => i.data));
+    const { batch, items } = findBatch(id);
+    const { timeZone } = db.select().from(settings).where(eq(settings.userId, userId)).get()!;
+    const date = toLocalDate(Math.floor(batch.createdAt / 1000), timeZone ?? "UTC");
+    return buildCsvFiles(items.map((i) => i.data), `${date}-${id}`);
   }
 
   function describe(id: number): Batch {

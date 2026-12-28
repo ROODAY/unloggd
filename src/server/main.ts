@@ -55,6 +55,8 @@ export const startServer = (port: number) => (process.env.DEMO === "1" ? startDe
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 3414);
+  // In a container nothing else handles these, and stopping would wait to be killed.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => process.exit(0));
   await startServer(port);
   console.log(`${APP.name} is running at http://127.0.0.1:${port}`);
 }

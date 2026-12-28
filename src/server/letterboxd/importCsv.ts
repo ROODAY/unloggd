@@ -42,7 +42,8 @@ function toRow({ title, year, tmdbId, imdbId, draft, holdReview }: Submission): 
   ].join(",")}\n`;
 }
 
-export function buildCsvFiles(entries: Submission[]) {
+/** `label` goes in the file names, to tell one export from another. */
+export function buildCsvFiles(entries: Submission[], label: string) {
   const files: string[] = [];
   let size = Infinity;
   let count = 0;
@@ -58,6 +59,6 @@ export function buildCsvFiles(entries: Submission[]) {
     size += bytes;
     count++;
   }
-  const base = `${APP.name.toLowerCase()}-letterboxd`;
-  return files.map((content, i) => ({ name: files.length === 1 ? `${base}.csv` : `${base}-${i + 1}-of-${files.length}.csv`, content }));
+  const base = `${APP.name.toLowerCase()}-letterboxd-${label}`;
+  return files.map((content, i) => ({ name: files.length === 1 ? `${base}.csv` : `${base}-part-${i + 1}-of-${files.length}.csv`, content }));
 }
