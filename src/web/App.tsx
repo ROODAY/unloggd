@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP } from "../config/app";
-import type { Bootstrap, ItemAction, ItemSummary, QueueItem, QueueSummary } from "../shared/types";
-import { api } from "./api";
+import type { Bootstrap, ItemAction, ItemSummary, QueueItem, QueueSummary, SyncStatus } from "../shared/types";
+import { api, ApiError } from "./api";
 import { Editor } from "./Editor";
 import { Lists } from "./Lists";
 import { SettingsPage } from "./SettingsPage";
+import { SignIn } from "./SignIn";
+import { SyncBar } from "./SyncBar";
 
 function useRoute() {
   const [hash, setHash] = useState(location.hash);
@@ -38,6 +40,9 @@ export function App() {
   const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [item, setItem] = useState<QueueItem | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const [sync, setSync] = useState<SyncStatus | null>(null);
+  const [pinnedId, setPinnedId] = useState<number | null>(null);
   const [visited, setVisited] = useState(loadVisited);
   const [toast, setToast] = useState<{ text: string; undoId?: number } | null>(null);
   const moveFocus = useRef(false);
@@ -52,7 +57,9 @@ export function App() {
         }
         setQueue(await api.queue());
         setBoot(loaded);
+        if (!loaded.demo) setSync(await api.syncStatus());
       } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return setSignedOut(true);
         setError((e as Error).message);
       }
     })();
@@ -62,7 +69,9 @@ export function App() {
 
   const onQueuePage = route === "" || route.startsWith("item/");
   const routeId = route.startsWith("item/") ? Number(route.slice(5)) : null;
-  const currentId = onQueuePage ? (routeId ?? queue?.pending[0]?.id ?? null) : null;
+  // A sync can add newer films to the front. Stay on the film being worked on until it's done.
+  const pinned = queue?.pending.find((i) => i.id === pinnedId)?.id;
+  const currentId = onQueuePage ? (routeId ?? pinned ?? queue?.pending[0]?.id ?? null) : null;
   const ready = boot !== null && queue !== null;
 
   useEffect(() => {
@@ -78,6 +87,23 @@ export function App() {
       stale = true;
     };
   }, [ready, currentId]);
+
+  useEffect(() => setPinnedId(currentId), [currentId]);
+
+  // While a sync runs, check on it and pick up films as they arrive.
+  useEffect(() => {
+    if (!sync?.running) return;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await api.syncStatus();
+        if (!next.running) setQueue(await api.queue());
+        setSync(next);
+      } catch {
+        setSync({ ...sync });
+      }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [sync]);
 
   useEffect(() => {
     if (!item || !moveFocus.current) return;
@@ -148,6 +174,28 @@ export function App() {
     </a>
   );
 
+  /** Shows the change at once, and puts it back if the server refuses. */
+  function setLibrary(id: number, included: boolean) {
+    const before = sync;
+    if (!before) return;
+    setSync({ ...before, libraries: before.libraries.map((l) => (l.id === id ? { ...l, included } : l)) });
+    void changeSync(api.setLibrary(id, included), before);
+  }
+
+  async function changeSync(action: Promise<SyncStatus>, before = sync) {
+    try {
+      setSync(await action);
+      setQueue(await api.queue());
+    } catch (e) {
+      setSync(before);
+      setToast({ text: (e as Error).message });
+    }
+  }
+
+  if (signedOut) return <SignIn failed={route === "sign-in-failed"} />;
+
+  const firstSync = sync !== null && sync.running && sync.lastSyncedAt === null;
+
   return (
     <div className="shell">
       <nav aria-label="Main">
@@ -158,6 +206,8 @@ export function App() {
         {link("#/lists", route === "lists", `Saved${readyCount ? ` (${readyCount})` : ""}`)}
         {link("#/settings", route === "settings", "Settings")}
       </nav>
+
+      {ready && sync && onQueuePage && <SyncBar sync={sync} onSync={() => void changeSync(api.sync())} />}
 
       {error && (
         <main className="page">
@@ -177,7 +227,7 @@ export function App() {
           onBack={onBack}
         />
       )}
-      {!error && ready && onQueuePage && currentId === null && (
+      {!error && ready && onQueuePage && currentId === null && !firstSync && (
         <main className="page">
           <h1>You’re all caught up</h1>
           <p>
@@ -198,7 +248,12 @@ export function App() {
         <Lists queue={queue} onRestore={(i: ItemSummary) => void restore(i.id, false, i.title)} />
       )}
       {!error && ready && route === "settings" && (
-        <SettingsPage settings={boot.settings} onSaved={(settings) => setBoot({ ...boot, settings })} />
+        <SettingsPage
+          boot={boot}
+          sync={sync}
+          onSaved={(settings) => setBoot({ ...boot, settings })}
+          onLibrary={setLibrary}
+        />
       )}
 
       <div className="toast-area" role="status">
@@ -211,7 +266,10 @@ export function App() {
           </div>
         )}
       </div>
-      <footer>{APP.disclaimer} Showing sample data.</footer>
+      <footer>
+        {APP.disclaimer}
+        {boot?.demo && " Showing sample data."}
+      </footer>
     </div>
   );
 }

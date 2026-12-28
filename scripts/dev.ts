@@ -1,3 +1,5 @@
+if (process.argv.includes("--demo")) process.env.DEMO = "1";
+
 import { startServer } from "../src/server/main";
 import { startWebDevServer } from "./web-dev-server";
 

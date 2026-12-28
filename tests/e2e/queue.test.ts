@@ -68,7 +68,7 @@ test("watched before follows the date until it is set by hand", async ({ page })
   await expect(before).not.toBeChecked();
   await date.selectOption("none");
   await expect(before).toHaveCount(0);
-  await expect(page.getByLabel("Add to diary")).not.toBeChecked();
+  await expect(page.getByLabel("Add to your diary?")).not.toBeChecked();
 });
 
 test("rates in half stars with the mouse", async ({ page }) => {
@@ -92,7 +92,7 @@ test("asks for a date before saving a custom one", async ({ page }) => {
 });
 
 test("undoes an ignore, and spoilers need review text", async ({ page }) => {
-  await expect(page.getByLabel("Contains spoilers")).toBeDisabled();
+  await expect(page.getByLabel("Contains spoilers")).toHaveCount(0);
   await page.getByLabel("Review").fill("x");
   await page.getByLabel("Contains spoilers").check();
   await page.getByRole("button", { name: "Ignore permanently" }).click();
@@ -122,4 +122,12 @@ test("changes the tag and time zone in settings", async ({ page }) => {
   await page.getByRole("link", { name: "Queue" }).click();
   await expect(page.getByLabel("Watch date", { exact: true })).toHaveValue("2026-12-21");
   await expect(page.getByRole("button", { name: "Remove tag via plex" })).toBeVisible();
+});
+
+test("offers the last viewed date when there is no play history", async ({ page }) => {
+  await page.goto("/#/item/4");
+  await expect(page.getByLabel("Add to your diary?")).not.toBeChecked();
+  await page.getByRole("button", { name: "Use that date" }).click();
+  await expect(page.getByLabel("Watched on")).toBeChecked();
+  await expect(page.getByLabel("Watch date", { exact: true })).toHaveValue("2026-11-30");
 });

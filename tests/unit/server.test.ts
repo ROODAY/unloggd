@@ -16,7 +16,7 @@ beforeEach(() => {
   seedDemo(db);
   const store = createStore(db, DEMO_USER_ID, now);
   store.updateSettings({ timeZone: "America/New_York" });
-  app = buildApp(store);
+  app = buildApp({ storeFor: () => store, demoUserId: DEMO_USER_ID });
 });
 
 const item = async (id: number) => (await app.inject(`/api/items/${id}`)).json<QueueItem>();

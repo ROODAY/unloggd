@@ -77,10 +77,9 @@ export function StarRating({ value, onChange }: { value: number | null; onChange
           <Row className="stars-full" />
         </span>
       </div>
-      <output className="rating-value">{shown ? shown.toFixed(1) : "–"}</output>
       {value !== null && (
-        <button type="button" className="quiet" onClick={() => onChange(null)}>
-          Clear<span className="sr-only"> rating</span>
+        <button type="button" className="clear" aria-label="Clear rating" onClick={() => onChange(null)}>
+          ×
         </button>
       )}
     </div>

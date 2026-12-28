@@ -4,7 +4,7 @@ Finds films you've watched on Plex but haven't logged on Letterboxd, and lets yo
 
 Not affiliated with or endorsed by Letterboxd or Plex.
 
-**Status:** early development. The queue and form run on made-up sample data. Nothing connects to Plex or Letterboxd yet, and there is no sign-in, so the server only listens on this computer.
+**Status:** early development. You can sign in with Plex and work through your queue. Importing what's already on Letterboxd, and exporting to it, aren't built yet.
 
 ## Run it
 
@@ -13,7 +13,25 @@ Needs Node 22.12 or later.
     npm install
     npm run dev
 
-Then open http://127.0.0.1:3414. `npm run demo:reset` restores the sample data.
+Then open http://127.0.0.1:3414. To try it on made-up films without signing in, use `npm run demo`; `npm run demo:reset` restores them.
+
+## Plex
+
+You sign in on Plex's own page, so this app never sees your password. It reads your movie libraries, watch history and ratings from every server you can use, then checks again every 30 minutes. It never changes anything on Plex.
+
+Plex tokens are encrypted before they're stored. The key is in `data/secret.key`, unless you set `ENCRYPTION_KEY`. Keep it private, and back it up separately from the database.
+
+## Settings
+
+All optional, set as environment variables:
+
+- `PORT`: defaults to 3414.
+- `HOST`: defaults to 127.0.0.1, which only accepts connections from this computer.
+- `PUBLIC_URL`: the address people use, such as `https://films.example.com`. Needed behind a reverse proxy.
+- `DATA_DIR`: where the database and key live. Defaults to `data`.
+- `ENCRYPTION_KEY`: 32 random bytes in base64, used instead of the key file.
+- `SYNC_MINUTES`: how often to check Plex. Defaults to 30, at least 5.
+- `PLEX_ALLOW_HTTP`: set to `1` to allow unencrypted connections to Plex servers. Your Plex token is then sent unencrypted.
 
 ## Check it
 

@@ -4,23 +4,45 @@ import { APP } from "../config/app";
 import { buildApp } from "./app";
 import { openDb } from "./db";
 import { DEMO_USER_ID, seedDemoIfEmpty } from "./demo";
+import { PlexAccountClient } from "./plex/client";
+import { PlexService } from "./plex/service";
+import { createVault, loadKey } from "./secrets";
+import { createSessions } from "./sessions";
 import { createStore } from "./store";
 
-export const demoDbPath = () => path.join(process.env.DATA_DIR ?? "data", "demo.db");
+const dataDir = () => process.env.DATA_DIR ?? "data";
+export const demoDbPath = () => path.join(dataDir(), "demo.db");
+const staticDir = fileURLToPath(new URL("../../dist", import.meta.url));
 
-/** There is no sign-in yet, so this only ever listens on this computer. */
-export async function startServer(port: number) {
+/** Sample data has no sign-in, so it only ever listens on this computer. */
+async function startDemo(port: number) {
   const db = openDb(demoDbPath());
   seedDemoIfEmpty(db);
-  const app = buildApp(createStore(db, DEMO_USER_ID), {
-    staticDir: fileURLToPath(new URL("../../dist", import.meta.url)),
-  });
+  const app = buildApp({ storeFor: (id) => createStore(db, id), demoUserId: DEMO_USER_ID, staticDir });
   await app.listen({ port, host: "127.0.0.1" });
-  return app;
 }
+
+async function startReal(port: number) {
+  const db = openDb(path.join(dataDir(), "unlogged.db"));
+  const vault = createVault(loadKey(dataDir(), process.env.ENCRYPTION_KEY));
+  const plex = new PlexService(db, vault, new PlexAccountClient(), { allowHttp: process.env.PLEX_ALLOW_HTTP === "1" });
+  const app = buildApp({
+    storeFor: (id) => createStore(db, id),
+    auth: { plex, sessions: createSessions(db) },
+    ...(process.env.PUBLIC_URL && { publicUrl: process.env.PUBLIC_URL }),
+    staticDir,
+  });
+  await app.listen({ port, host: process.env.HOST ?? "127.0.0.1" });
+
+  const minutes = Math.max(5, Number(process.env.SYNC_MINUTES) || 30);
+  setInterval(() => void plex.syncAll(), minutes * 60_000);
+  void plex.syncAll();
+}
+
+export const startServer = (port: number) => (process.env.DEMO === "1" ? startDemo(port) : startReal(port));
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 3414);
   await startServer(port);
-  console.log(`${APP.name} (sample data) is running at http://127.0.0.1:${port}`);
+  console.log(`${APP.name} is running at http://127.0.0.1:${port}`);
 }

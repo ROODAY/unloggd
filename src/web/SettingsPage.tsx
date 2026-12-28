@@ -1,9 +1,24 @@
 import { useState, type FormEvent } from "react";
-import type { Settings } from "../shared/types";
+import type { Bootstrap, Settings, SyncStatus } from "../shared/types";
 import { api } from "./api";
 
-export function SettingsPage({ settings, onSaved }: { settings: Settings; onSaved: (settings: Settings) => void }) {
-  const [form, setForm] = useState(settings);
+interface Props {
+  boot: Bootstrap;
+  sync: SyncStatus | null;
+  onSaved: (settings: Settings) => void;
+  onLibrary: (id: number, included: boolean) => void;
+}
+
+async function signOut() {
+  await api.signOut();
+  // Unsent drafts belong to this account, so don't leave them for the next person.
+  localStorage.clear();
+  sessionStorage.clear();
+  location.assign("/");
+}
+
+export function SettingsPage({ boot, sync, onSaved, onLibrary }: Props) {
+  const [form, setForm] = useState(boot.settings);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const zones = [...new Set([form.timeZone ?? "UTC", "UTC", ...Intl.supportedValuesOf("timeZone")])].sort();
 
@@ -64,6 +79,40 @@ export function SettingsPage({ settings, onSaved }: { settings: Settings; onSave
           {message?.text}
         </p>
       </form>
+
+      {sync && (
+        <section>
+          <h2>Movie libraries</h2>
+          <p className="hint">Only films from ticked libraries join the queue.</p>
+          <ul className="list">
+            {sync.libraries.map((library) => (
+              <li key={library.id}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={library.included}
+                    onChange={(e) => onLibrary(library.id, e.target.checked)}
+                  />
+                  {library.title} <span className="muted">on {library.server}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {sync.libraries.length === 0 && <p className="muted">No movie libraries found yet.</p>}
+        </section>
+      )}
+
+      {!boot.demo && (
+        <section>
+          <h2>Account</h2>
+          <p>Signed in with Plex as {boot.userName}.</p>
+          <p className="buttons">
+            <button type="button" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </p>
+        </section>
+      )}
     </main>
   );
 }

@@ -1,4 +1,4 @@
-import type { Bootstrap, Draft, ItemAction, QueueItem, QueueSummary, Settings } from "../shared/types";
+import type { Bootstrap, Draft, ItemAction, QueueItem, QueueSummary, Settings, SyncStatus } from "../shared/types";
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -30,5 +30,10 @@ export const api = {
   act: (id: number, action: ItemAction, draft?: Draft) =>
     request<QueueSummary>("POST", `/items/${id}/action`, { action, draft }),
   restoreSkipped: () => request<QueueSummary>("POST", "/queue/restore-skipped"),
+  signIn: () => request<{ url: string }>("POST", "/auth/plex"),
+  signOut: () => request<unknown>("POST", "/auth/sign-out"),
+  syncStatus: () => request<SyncStatus>("GET", "/sync"),
+  sync: () => request<SyncStatus>("POST", "/sync"),
+  setLibrary: (id: number, included: boolean) => request<SyncStatus>("PATCH", `/libraries/${id}`, { included }),
   updateSettings: (patch: Partial<Settings>) => request<Settings>("PATCH", "/settings", patch),
 };

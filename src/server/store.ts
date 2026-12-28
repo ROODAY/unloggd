@@ -1,10 +1,23 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { buildWatchOptions, toLocalDate } from "../shared/dates";
 import { defaultDraft, draftProblem } from "../shared/draft";
 import { plexRatingToStars } from "../shared/rating";
 import type { Draft, ItemAction, ItemSummary, QueueItem, QueueStatus, QueueSummary, Settings } from "../shared/types";
 import type { Db } from "./db";
-import { drafts, letterboxdEntries, movies, plexStates, plexWatches, queueItems, settings, tags } from "./schema";
+import {
+  drafts,
+  letterboxdEntries,
+  libraries,
+  movies,
+  plexItems,
+  plexServers,
+  plexStates,
+  plexWatches,
+  queueItems,
+  settings,
+  tags,
+  users,
+} from "./schema";
 
 export class StoreError extends Error {
   constructor(readonly statusCode: number, message: string) {
@@ -35,6 +48,31 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
       db.update(settings).set(patch).where(eq(settings.userId, userId)).run();
     }
     return getSettings();
+  }
+
+  function userName(): string {
+    return db.select().from(users).where(eq(users.id, userId)).get()?.name ?? "";
+  }
+
+  /** Where to fetch a film's poster from, if one of the user's servers has it. */
+  function posterSource(id: number) {
+    return db
+      .select({ thumb: plexItems.thumb, serverId: plexServers.id })
+      .from(queueItems)
+      .innerJoin(plexItems, eq(plexItems.movieId, queueItems.movieId))
+      .innerJoin(libraries, eq(libraries.id, plexItems.libraryId))
+      .innerJoin(plexServers, eq(plexServers.id, libraries.serverId))
+      .where(
+        and(
+          eq(queueItems.id, id),
+          eq(queueItems.userId, userId),
+          eq(plexServers.userId, userId),
+          isNotNull(plexItems.thumb),
+          isNotNull(plexServers.uri),
+        ),
+      )
+      .orderBy(desc(plexServers.owned))
+      .get();
   }
 
   function knownTags(): string[] {
@@ -82,7 +120,7 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
     return {
       id: item.id,
       status: item.status,
-      movie: { id: movie.id, title: movie.title, year: movie.year },
+      movie: { id: movie.id, title: movie.title, year: movie.year, hasPoster: posterSource(item.id) !== undefined },
       watchOptions,
       letterboxdDates,
       hasSavedDraft: draft !== null,
@@ -176,7 +214,7 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
     return getQueue();
   }
 
-  return { getSettings, updateSettings, knownTags, getItem, getQueue, saveDraft, act, restoreSkipped };
+  return { userName, posterSource, getSettings, updateSettings, knownTags, getItem, getQueue, saveDraft, act, restoreSkipped };
 }
 
 export type Store = ReturnType<typeof createStore>;
