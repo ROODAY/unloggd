@@ -83,19 +83,6 @@ export const letterboxdEntries = sqliteTable(
   (t) => [index("letterboxd_entries_movie").on(t.userId, t.movieId)],
 );
 
-/** The user's answers about whether a Plex film and a Letterboxd film are the same. */
-export const matchDecisions = sqliteTable(
-  "match_decisions",
-  {
-    userId: userId(),
-    movieId: movieId(),
-    /** Normalised Letterboxd title and year. */
-    filmKey: text("film_key").notNull(),
-    same: integer("same", { mode: "boolean" }).notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.userId, t.movieId, t.filmKey] })],
-);
-
 export const tags = sqliteTable(
   "tags",
   { userId: userId(), name: text("name").notNull(), uses: integer("uses").notNull().default(0) },

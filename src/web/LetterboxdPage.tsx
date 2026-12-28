@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useState, type FormEvent } from "react";
 import type { LetterboxdStatus, Settings } from "../shared/types";
 import { api } from "./api";
 
-/** Shown above the queue while something on the Letterboxd page needs doing. */
+/** Shown above the queue until an export has been added. */
 export function LetterboxdNotice({ status }: { status: LetterboxdStatus }) {
   if (status.exportImportedAt === null) {
     return (
@@ -12,14 +12,7 @@ export function LetterboxdNotice({ status }: { status: LetterboxdStatus }) {
       </p>
     );
   }
-  const count = status.questions.length;
-  if (count === 0) return null;
-  return (
-    <p className="banner">
-      {count === 1 ? "1 film might" : `${count} films might`} already be on Letterboxd.{" "}
-      <a href="#/letterboxd">Check {count === 1 ? "it" : "them"}</a>
-    </p>
-  );
+  return null;
 }
 
 interface Props {
@@ -55,7 +48,6 @@ export function LetterboxdPage({ status, settings, onSettings, onChange }: Props
   }
 
   const imported = status.exportImportedAt && new Date(status.exportImportedAt * 1000);
-  const question = status.questions[0];
   const film = (f: { title: string; year: number | null }) => (
     <>
       {f.title} {f.year && <span className="year">{f.year}</span>}
@@ -69,48 +61,6 @@ export function LetterboxdPage({ status, settings, onSettings, onChange }: Props
         <p className="problem" role="alert">
           {problem}
         </p>
-      )}
-
-      {question && (
-        <section className="question">
-          <h2>
-            Is this the same film? <span className="count">{status.questions.length} to check</span>
-          </h2>
-          <p>
-            On Plex: <strong>{film(question.movie)}</strong>
-          </p>
-          <ul className="list">
-            {question.candidates.map((candidate) => (
-              <li key={candidate.filmKey}>
-                <span>
-                  On Letterboxd:{" "}
-                  {candidate.uri ? (
-                    <a href={candidate.uri} target="_blank" rel="noreferrer">
-                      {film(candidate)}
-                    </a>
-                  ) : (
-                    film(candidate)
-                  )}
-                </span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run(() => api.answerMatch(question.movie.id, candidate.filmKey, true))}
-                >
-                  Same film
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run(() => api.answerMatch(question.movie.id, candidate.filmKey, false))}
-                >
-                  Different film
-                </button>
-              </li>
-            ))}
-          </ul>
-          <p className="hint">Films waiting for an answer stay out of the queue.</p>
-        </section>
       )}
 
       <section>
@@ -140,6 +90,32 @@ export function LetterboxdPage({ status, settings, onSettings, onChange }: Props
         />
         <p className="hint">Only your films, dates, ratings and tags are kept. The zip itself isn’t stored.</p>
       </section>
+
+      {status.uncertain.length > 0 && (
+        <section>
+          <h2>Not sure about {status.uncertain.length === 1 ? "1 film" : `${status.uncertain.length} films`}</h2>
+          <p>These might already be on Letterboxd, so they’re left out of your queue for now.</p>
+          <details>
+            <summary>Show them</summary>
+            <ul className="list">
+              {status.uncertain.map(({ movie, candidates }) => (
+                <li key={movie.id}>
+                  <span>
+                    {film(movie)} on Plex, maybe{" "}
+                    {candidates.map((c, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && " or "}
+                        {film(c)}
+                      </Fragment>
+                    ))}{" "}
+                    on Letterboxd
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      )}
 
       <section>
         <h2>Recent activity (optional)</h2>

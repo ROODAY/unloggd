@@ -65,9 +65,10 @@ export interface Settings {
   letterboxdUser: string | null;
 }
 
-export interface MatchQuestion {
+/** A Plex film that might already be on Letterboxd. It stays out of the queue. */
+export interface UncertainMatch {
   movie: { id: number; title: string; year: number | null };
-  candidates: { filmKey: string; title: string; year: number | null; uri: string | null }[];
+  candidates: { title: string; year: number | null; uri: string | null }[];
 }
 
 export interface LetterboxdStatus {
@@ -78,7 +79,7 @@ export interface LetterboxdStatus {
   /** Plex films found on Letterboxd. */
   matched: number;
   feedError: string | null;
-  questions: MatchQuestion[];
+  uncertain: UncertainMatch[];
 }
 
 export interface LibraryInfo {

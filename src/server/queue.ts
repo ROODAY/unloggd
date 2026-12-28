@@ -1,10 +1,10 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { addDays, toLocalDate } from "../shared/dates";
-import type { MatchQuestion, QueueKind, QueueStatus } from "../shared/types";
+import type { UncertainMatch, QueueKind, QueueStatus } from "../shared/types";
 import type { Db } from "./db";
 import { matchFilms, toFilmKey, type LetterboxdFilm } from "./letterboxd/match";
 import {
-  drafts, letterboxdEntries, libraries, matchDecisions, movies, plexItems, plexServers, plexStates, plexWatches,
+  drafts, letterboxdEntries, libraries, movies, plexItems, plexServers, plexStates, plexWatches,
   queueItems, settings,
 } from "./schema";
 
@@ -20,13 +20,13 @@ function* chunks<T>(list: T[]) {
  * Brings a user's queue in line with what Plex and Letterboxd show. Safe to run at any
  * time: it never changes films the user has saved, ignored or exported.
  */
-export function rebuildQueue(db: Db, userId: number): { questions: MatchQuestion[] } {
+export function rebuildQueue(db: Db, userId: number): { uncertain: UncertainMatch[] } {
   return db.transaction((tx) => {
     const config = tx.select().from(settings).where(eq(settings.userId, userId)).get();
     const timeZone = config?.timeZone ?? "UTC";
     const { latest, plays } = readPlex(tx, userId);
-    const { entries, questions } = matchLetterboxd(tx, userId, [...latest.keys()]);
-    const asked = new Set(questions.map((q) => q.movie.id));
+    const { entries, uncertain } = matchLetterboxd(tx, userId, [...latest.keys()]);
+    const unsure = new Set(uncertain.map((q) => q.movie.id));
 
     const wanted = new Map<string, { movieId: number; kind: QueueKind; status: QueueStatus }>();
     const want = (movieId: number, kind: QueueKind, status: QueueStatus) =>
@@ -35,7 +35,7 @@ export function rebuildQueue(db: Db, userId: number): { questions: MatchQuestion
     for (const movieId of latest.keys()) {
       const logged = entries.get(movieId);
       const lastPlay = plays.get(movieId);
-      if (asked.has(movieId)) want(movieId, "main", "held");
+      if (unsure.has(movieId)) want(movieId, "main", "held");
       else if (!logged) want(movieId, "main", "pending");
       else {
         const lastLogged = logged.dates.sort().at(-1);
@@ -47,7 +47,7 @@ export function rebuildQueue(db: Db, userId: number): { questions: MatchQuestion
       }
     }
     applyStatuses(tx, userId, wanted, latest);
-    return { questions };
+    return { uncertain };
   });
 }
 
@@ -95,7 +95,7 @@ function readPlex(tx: Tx, userId: number) {
   return { latest, plays };
 }
 
-/** Links Letterboxd entries to Plex films, and lists the pairs only the user can judge. */
+/** Links Letterboxd entries to Plex films, and lists films that might be there. */
 function matchLetterboxd(tx: Tx, userId: number, movieIds: number[]) {
   const rows = tx.select().from(letterboxdEntries).where(eq(letterboxdEntries.userId, userId)).all();
   const plex = [...chunks(movieIds)].flatMap((ids) => tx.select().from(movies).where(inArray(movies.id, ids)).all());
@@ -108,8 +108,7 @@ function matchLetterboxd(tx: Tx, userId: number, movieIds: number[]) {
     // The feed gives TMDB IDs that the export lacks.
     else film.tmdbId ??= row.tmdbId;
   }
-  const decisions = tx.select().from(matchDecisions).where(eq(matchDecisions.userId, userId)).all();
-  const { matches, questions } = matchFilms(plex, [...films.values()], decisions);
+  const { matches, uncertain } = matchFilms(plex, [...films.values()]);
 
   const entries = new Map<number, { dates: string[] }>();
   for (const row of rows) {
@@ -122,7 +121,7 @@ function matchLetterboxd(tx: Tx, userId: number, movieIds: number[]) {
     if (row.watchedDate) entry.dates.push(row.watchedDate);
     entries.set(movieId, entry);
   }
-  return { entries, questions };
+  return { entries, uncertain };
 }
 
 function applyStatuses(

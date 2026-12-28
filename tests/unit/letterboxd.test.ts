@@ -69,34 +69,28 @@ describe("matching", () => {
     title, titleKey: titleKey(title), year, tmdbId, uri: null, filmKey: toFilmKey(titleKey(title), year),
   });
   const run = (...args: Parameters<typeof matchFilms>) => {
-    const { matches, questions } = matchFilms(...args);
-    return { matches: [...matches.values()], asked: questions.map((q) => q.movie.id) };
+    const { matches, uncertain } = matchFilms(...args);
+    return { matches: [...matches.values()], unsure: uncertain.map((q) => q.movie.id) };
   };
 
   it("accepts an ID, or an exact title and year", () => {
-    expect(run([plex(1, "Amélie", 2001)], [logged("Amelie", 2001)], [])).toEqual({ matches: [1], asked: [] });
-    expect(run([plex(1, "Le Fabuleux Destin", 2002, 194)], [logged("Amélie", 2001, 194)], [])).toEqual({ matches: [1], asked: [] });
+    expect(run([plex(1, "Amélie", 2001)], [logged("Amelie", 2001)])).toEqual({ matches: [1], unsure: [] });
+    expect(run([plex(1, "Le Fabuleux Destin", 2002, 194)], [logged("Amélie", 2001, 194)])).toEqual({ matches: [1], unsure: [] });
   });
 
-  it("asks about near misses, and stays quiet about unrelated films", () => {
-    expect(run([plex(1, "Moonlight", 2017)], [logged("Moonlight", 2016)], [])).toEqual({ matches: [], asked: [1] });
-    expect(run([plex(1, "Birdman", 2014)], [logged("Birdman or (The Unexpected Virtue of Ignorance)", 2014)], []).asked).toEqual([1]);
-    expect(run([plex(1, "Pinocchio", 2022)], [logged("Pinocchio", 1940)], [])).toEqual({ matches: [], asked: [] });
-    expect(run([plex(1, "Star Wars Clone Wars", null)], [logged("Star Wars", 1977)], [])).toEqual({ matches: [], asked: [] });
-    expect(run([plex(1, "Heat", 1995)], [logged("Casino", 1995)], [])).toEqual({ matches: [], asked: [] });
+  it("reports near misses, and stays quiet about unrelated films", () => {
+    expect(run([plex(1, "Moonlight", 2017)], [logged("Moonlight", 2016)])).toEqual({ matches: [], unsure: [1] });
+    expect(run([plex(1, "Birdman", 2014)], [logged("Birdman or (The Unexpected Virtue of Ignorance)", 2014)]).unsure).toEqual([1]);
+    expect(run([plex(1, "Pinocchio", 2022)], [logged("Pinocchio", 1940)])).toEqual({ matches: [], unsure: [] });
+    expect(run([plex(1, "Star Wars Clone Wars", null)], [logged("Star Wars", 1977)])).toEqual({ matches: [], unsure: [] });
+    expect(run([plex(1, "Heat", 1995)], [logged("Casino", 1995)])).toEqual({ matches: [], unsure: [] });
   });
 
   it("never joins films whose IDs differ, or picks between two exact matches", () => {
-    expect(run([plex(1, "Pinocchio", 2022, 1)], [logged("Pinocchio", 2022, 2)], [])).toEqual({ matches: [], asked: [] });
-    expect(run([plex(1, "Pinocchio", 2022, 1), plex(2, "Pinocchio", 2022, 2)], [logged("Pinocchio", 2022)], [])).toEqual({ matches: [], asked: [1, 2] });
+    expect(run([plex(1, "Pinocchio", 2022, 1)], [logged("Pinocchio", 2022, 2)])).toEqual({ matches: [], unsure: [] });
+    expect(run([plex(1, "Pinocchio", 2022, 1), plex(2, "Pinocchio", 2022, 2)], [logged("Pinocchio", 2022)])).toEqual({ matches: [], unsure: [1, 2] });
   });
 
-  it("follows the user's answers", () => {
-    const film = logged("Moonlight", 2016);
-    const answer = (same: boolean) => [{ movieId: 1, filmKey: film.filmKey, same }];
-    expect(run([plex(1, "Moonlight", 2017)], [film], answer(true))).toEqual({ matches: [1], asked: [] });
-    expect(run([plex(1, "Moonlight", 2017)], [film], answer(false))).toEqual({ matches: [], asked: [] });
-  });
 });
 
 describe("the queue", () => {
@@ -157,16 +151,12 @@ describe("the queue", () => {
     expect(item).toMatchObject({ kind: "add-dates", draft: { addToDiary: true, watchDate: "2026-10-30", rating: 3.5 } });
   });
 
-  it("holds back uncertain matches until they're answered", () => {
+  it("leaves out films that might be logged, and lists them", () => {
     add([{ name: "Moonlight", year: 2017, date: "2026-10-30" }]);
     expect(pending()).not.toContain("Moonlight");
-    const [question] = letterboxd.status(userId).questions;
-    expect(question!.movie.title).toBe("Moonlight");
-    const filmKey = question!.candidates[0]!.filmKey;
-    expect(letterboxd.answer(userId, question!.movie.id, "made up", true)).toBe(false);
-    expect(letterboxd.answer(userId, question!.movie.id, filmKey, false)).toBe(true);
+    expect(letterboxd.status(userId).uncertain.map((u) => u.movie.title)).toEqual(["Moonlight"]);
+    add([{ name: "Something Else", year: 2017 }]);
     expect(pending()).toContain("Moonlight");
-    expect(letterboxd.status(userId).questions).toEqual([]);
   });
 
   it("leaves saved and ignored films alone", () => {

@@ -158,30 +158,6 @@ export function buildApp(options: AppOptions) {
       await letterboxd.refreshFeed(id);
       return letterboxd.status(id);
     });
-    app.post<{ Body: { movieId: number; filmKey: string; same: boolean } }>(
-      "/api/letterboxd/matches",
-      {
-        schema: {
-          body: {
-            type: "object",
-            additionalProperties: false,
-            required: ["movieId", "filmKey", "same"],
-            properties: {
-              movieId: { type: "integer" },
-              filmKey: { type: "string", maxLength: 1000 },
-              same: { type: "boolean" },
-            },
-          },
-        },
-      },
-      async (request) => {
-        const id = userId(request);
-        const { movieId, filmKey, same } = request.body;
-        if (!letterboxd.answer(id, movieId, filmKey, same)) throw new StoreError(404, "That question has already been answered.");
-        return letterboxd.status(id);
-      },
-    );
-
     app.get("/api/sync", async (request) => plex.status(userId(request)));
     app.post("/api/sync", async (request) => {
       const id = userId(request);

@@ -44,8 +44,9 @@ test("signs in with Plex, syncs, and signs out", async ({ page }) => {
       ]),
     });
     await expect(page.getByText(/Letterboxd has 3 of your films/)).toBeVisible();
-    await page.getByRole("button", { name: "Same film" }).click();
-    await expect(page.getByRole("heading", { name: /Is this the same film/ })).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Not sure about 1 film" })).toBeVisible();
+    await page.getByText("Show them").click();
+    await expect(page.getByText(/La Haine 1995 on Plex, maybe La Haine 1996/)).toBeVisible();
 
     await page.getByRole("link", { name: "Queue", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: /Deleted Film/ })).toBeVisible();

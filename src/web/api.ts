@@ -39,7 +39,5 @@ export const api = {
   letterboxd: () => request<LetterboxdStatus>("GET", "/letterboxd"),
   uploadExport: (file: Blob) => request<LetterboxdStatus>("POST", "/letterboxd/export", file),
   refreshFeed: () => request<LetterboxdStatus>("POST", "/letterboxd/feed"),
-  answerMatch: (movieId: number, filmKey: string, same: boolean) =>
-    request<LetterboxdStatus>("POST", "/letterboxd/matches", { movieId, filmKey, same }),
   updateSettings: (patch: Partial<Settings>) => request<Settings>("PATCH", "/settings", patch),
 };

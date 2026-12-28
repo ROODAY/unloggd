@@ -29,7 +29,7 @@ On the Letterboxd page, upload the zip from Letterboxd's [data settings](https:/
 
 - Films already on Letterboxd leave the queue. A play more than a day after your last diary date comes back as a rewatch, which you can turn off in Settings.
 - Films on Letterboxd with no diary date go to "Add dates" when Plex has one.
-- Films match by TMDB ID when the feed gives one, or by exact title and year. Near matches wait for your answer.
+- Films match by TMDB ID when the feed gives one, or by exact title and year. Near matches are listed on the Letterboxd page and left out of the queue. To do: settle them by TMDB ID if Letterboxd approves API access, or by asking you if not.
 
 ## Settings
 
