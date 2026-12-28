@@ -8,12 +8,20 @@ Not affiliated with or endorsed by Letterboxd or Plex.
 
 ## Run it
 
-Needs Node 22.12 or later.
+With Docker:
+
+    git clone https://github.com/ROODAY/unloggd.git
+    cd unloggd
+    docker compose up -d --build
+
+Then open http://localhost:3414. The [setup guide](docs/setup.md) covers settings, other devices, backups and updates.
+
+Without Docker, you need Node 22.12 or later:
 
     npm install
     npm run dev
 
-Then open http://127.0.0.1:3414. To try it on made-up films without signing in, use `npm run demo`; `npm run demo:reset` restores them.
+Then open http://127.0.0.1:3414. That runs it with live reload; for everyday use, run `npm run build` and then `npm start`. To try it on made-up films without signing in, use `npm run demo`; `npm run demo:reset` restores them.
 
 ## Plex
 
@@ -69,6 +77,8 @@ All optional, set as environment variables:
 - `PLEX_ALLOW_HTTP`: set to `1` to allow unencrypted connections to Plex servers. Your Plex token is then sent unencrypted.
 
 ## Check it
+
+GitHub Actions runs all of these, and starts the Docker image, for every pull request.
 
     npm run typecheck
     npm test

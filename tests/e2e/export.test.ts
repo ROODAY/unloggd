@@ -18,7 +18,7 @@ test("exports saved films, and logs them once the import is confirmed", async ({
   await page.getByText("Show review").click();
   await expect(page.getByText('A "twist", then <b>dust</b>')).toBeVisible();
 
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "unlogged-letterboxd.csv" }).click()]);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: /^unlogged-letterboxd-[\d-]+\.csv$/ }).click()]);
   const csv = await readFile(await download.path(), "utf8");
   expect(csv.split("\n")).toHaveLength(4);
   expect(csv).toContain('"Paris, Texas",1984,4.5,2026-12-20');

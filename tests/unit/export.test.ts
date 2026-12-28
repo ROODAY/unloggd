@@ -35,8 +35,8 @@ function readBack(csv: string): string[][] {
 
 describe("the import file", () => {
   it("writes every column Letterboxd accepts from us", () => {
-    const [file] = buildCsvFiles([entry({}, { rewatch: true, tags: ["a", "film club"], review: "Good" })]);
-    expect(file!.name).toBe("unlogged-letterboxd.csv");
+    const [file] = buildCsvFiles([entry({}, { rewatch: true, tags: ["a", "film club"], review: "Good" })], "x");
+    expect(file!.name).toBe("unlogged-letterboxd-x.csv");
     expect(file!.content).toBe(
       'tmdbID,imdbID,Title,Year,Rating,WatchedDate,Rewatch,Tags,Review\n1,tt1,"Film",2000,4.5,2026-12-20,true,"a, film club","Good"\n',
     );
@@ -44,7 +44,7 @@ describe("the import file", () => {
 
   it("keeps commas, quotes, backslashes, line breaks and other scripts intact", () => {
     const reviews = ['She said "no", then left', "C:\\films\\", 'a \\" b', "one\ntwo\n\nthree", "映画 🎬 été <b>x</b>", "=1+1", "ends in slash \\"];
-    const rows = readBack(buildCsvFiles(reviews.map((review) => entry({ title: '千と千尋, "Spirited"' }, { review })))[0]!.content);
+    const rows = readBack(buildCsvFiles(reviews.map((review) => entry({ title: '千と千尋, "Spirited"' }, { review })), "x")[0]!.content);
     expect(rows).toHaveLength(reviews.length + 1);
     expect(rows.slice(1).map((r) => r[8]!.trimEnd())).toEqual(reviews);
     expect(rows.every((r) => r.length === 9)).toBe(true);
@@ -52,26 +52,26 @@ describe("the import file", () => {
   });
 
   it("never lets a trailing backslash touch the closing quote", () => {
-    expect(buildCsvFiles([entry({}, { review: "x\\" })])[0]!.content).toContain('"x\\ "\n');
+    expect(buildCsvFiles([entry({}, { review: "x\\" })], "x")[0]!.content).toContain('"x\\ "\n');
   });
 
   it("removes carriage returns and control characters", () => {
-    expect(readBack(buildCsvFiles([entry({}, { review: "a\r\nb\u0000c" })])[0]!.content)[1]![8]).toBe("a\nbc");
+    expect(readBack(buildCsvFiles([entry({}, { review: "a\r\nb\u0000c" })], "x")[0]!.content)[1]![8]).toBe("a\nbc");
   });
 
   it("leaves out tags and rewatch without a date, and reviews that are held back", () => {
     const undated = entry({ tmdbId: null, imdbId: null, year: null }, { addToDiary: false, rewatch: true, review: "Hm", rating: null });
     const held = entry({ holdReview: true }, { review: "He was dead", spoilers: true });
-    const rows = readBack(buildCsvFiles([undated, held])[0]!.content);
+    const rows = readBack(buildCsvFiles([undated, held], "x")[0]!.content);
     expect(rows[1]).toEqual(["", "", "Film", "", "", "", "", "", "Hm"]);
     expect(rows[2]![8]).toBe("");
   });
 
   it("splits by bytes, with a header in each file and no row lost or cut", () => {
     const entries = Array.from({ length: 40 }, (_, i) => entry({ title: `Film ${i}` }, { review: "映".repeat(20_000) }));
-    const files = buildCsvFiles(entries);
+    const files = buildCsvFiles(entries, "x");
     expect(files.length).toBeGreaterThan(2);
-    expect(files[0]!.name).toBe(`unlogged-letterboxd-1-of-${files.length}.csv`);
+    expect(files[0]!.name).toBe(`unlogged-letterboxd-x-part-1-of-${files.length}.csv`);
     for (const { content } of files) {
       expect(Buffer.byteLength(content)).toBeLessThanOrEqual(1_000_000);
       expect(content.startsWith("tmdbID,")).toBe(true);
@@ -81,7 +81,7 @@ describe("the import file", () => {
 });
 
 it("splits after 1,900 films", () => {
-  const files = buildCsvFiles(Array.from({ length: 1901 }, () => entry()));
+  const files = buildCsvFiles(Array.from({ length: 1901 }, () => entry()), "x");
   expect(files.map((f) => readBack(f.content).length - 1)).toEqual([1900, 1]);
 });
 
@@ -114,7 +114,7 @@ describe("exporting", () => {
 
     const file = await app.inject("/api/exports/1/files/1");
     expect(file.headers["content-type"]).toBe("text/csv; charset=utf-8");
-    expect(file.headers["content-disposition"]).toBe('attachment; filename="unlogged-letterboxd.csv"');
+    expect(file.headers["content-disposition"]).toBe('attachment; filename="unlogged-letterboxd-2026-12-28-1.csv"');
     expect(readBack(file.body)).toHaveLength(2);
     expect((await app.inject("/api/exports/1/files/2")).statusCode).toBe(404);
   });

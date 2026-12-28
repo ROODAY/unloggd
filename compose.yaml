@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Only this computer can connect. See docs/setup.md to use it from other devices.
+      - "127.0.0.1:3414:3414"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:
