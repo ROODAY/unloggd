@@ -5,8 +5,8 @@ import type { UncertainMatch } from "../../shared/types";
  * Works out which Letterboxd films are which Plex films. Only an ID, or an exact title and
  * year, counts as a match. Films that are merely similar are reported as uncertain.
  *
- * TODO: once Letterboxd API access is approved, settle uncertain films by looking them up
- * by TMDB ID. If it isn't approved, ask the user instead.
+ * Reading the user's films through the API settles these, because it gives TMDB IDs.
+ * TODO: if Letterboxd doesn't approve API access, ask the user instead.
  */
 
 export interface PlexFilm {

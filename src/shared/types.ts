@@ -2,6 +2,8 @@ export type QueueStatus = "pending" | "skipped" | "ignored" | "ready" | "exporte
 
 /** `add-dates` is for films already on Letterboxd with no diary date. */
 export type QueueKind = "main" | "add-dates";
+/** How approved entries reach Letterboxd: a file the user imports, or the API. */
+export type SubmitKind = "file" | "api";
 export type ItemAction = "save" | "skip" | "ignore" | "restore";
 
 export interface Draft {
@@ -86,6 +88,7 @@ export interface Batch {
   /** Milliseconds. */
   createdAt: number;
   status: "open" | "logged" | "returned";
+  method: SubmitKind;
   files: string[];
   items: BatchItem[];
 }
@@ -95,6 +98,12 @@ export interface ExportStatus {
   conflicts: number[];
   /** Newest first, without ones that were returned. */
   batches: Batch[];
+  method: SubmitKind;
+  /** Why Letterboxd refused a film that is back in the ready list. */
+  refused: { id: number; error: string }[];
+  sending: boolean;
+  /** Why sending stopped early. */
+  stopped: string | null;
 }
 
 export interface Settings {
@@ -122,6 +131,16 @@ export interface LetterboxdStatus {
   matched: number;
   feedError: string | null;
   uncertain: UncertainMatch[];
+  /** Null when API access is turned off, which is the default. */
+  api: LetterboxdApiStatus | null;
+}
+
+export interface LetterboxdApiStatus {
+  /** Null until the user connects their account. */
+  username: string | null;
+  /** Unix seconds. */
+  lastReadAt: number | null;
+  error: string | null;
 }
 
 export interface LibraryInfo {

@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
-import type { Draft, QueueStatus, Submission } from "../shared/types";
+import type { Draft, QueueStatus, Submission, SubmitKind } from "../shared/types";
 
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey(),
@@ -71,7 +71,7 @@ export const letterboxdEntries = sqliteTable(
     userId: userId(),
     /** The Plex film this was matched to, if any. Worked out again on every sync. */
     movieId: integer("movie_id").references(() => movies.id, { onDelete: "set null" }),
-    source: text("source").$type<"export" | "feed" | "app">().notNull().default("export"),
+    source: text("source").$type<"export" | "feed" | "api" | "app">().notNull().default("export"),
     title: text("title").notNull().default(""),
     titleKey: text("title_key").notNull().default(""),
     year: integer("year"),
@@ -115,12 +115,13 @@ export const drafts = sqliteTable("drafts", {
   updatedAt: integer("updated_at").notNull(),
 });
 
-/** A group of entries exported together. */
+/** A group of entries exported or sent together. */
 export const batches = sqliteTable("batches", {
   id: integer("id").primaryKey(),
   userId: userId(),
   createdAt: integer("created_at").notNull(),
   status: text("status").$type<"open" | "logged" | "returned">().notNull().default("open"),
+  method: text("method").$type<SubmitKind>().notNull().default("file"),
 });
 
 export const batchItems = sqliteTable(
@@ -136,9 +137,26 @@ export const batchItems = sqliteTable(
     /** The entry exactly as it was exported. */
     data: text("data", { mode: "json" }).$type<Submission>().notNull(),
     result: text("result").$type<"logged" | "failed">(),
+    /** Why Letterboxd refused it. */
+    error: text("error"),
+    /** Set just before sending. Without a result, the entry may or may not have arrived. */
+    attemptedAt: integer("attempted_at"),
   },
   (t) => [index("batch_items_batch").on(t.batchId)],
 );
+
+/** A user's Letterboxd account, when API access is turned on. Tokens are encrypted. */
+export const letterboxdConnections = sqliteTable("letterboxd_connections", {
+  userId: userId().primaryKey(),
+  memberId: text("member_id").notNull(),
+  username: text("username").notNull(),
+  accessToken: text("access_token").notNull(),
+  refreshToken: text("refresh_token"),
+  /** Unix seconds. Null if Letterboxd didn't say. */
+  expiresAt: integer("expires_at"),
+  lastReadAt: integer("last_read_at"),
+  error: text("error"),
+});
 
 /** One browser signed in as one user. Only a hash of the cookie is kept. */
 export const sessions = sqliteTable("sessions", {

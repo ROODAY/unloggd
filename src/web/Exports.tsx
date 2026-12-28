@@ -39,43 +39,73 @@ export function Exports({ ready, onQueue, onRestore }: Props) {
     }
   }
 
+  // While films are being sent, keep the list up to date.
+  useEffect(() => {
+    if (!status?.sending) return;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await api.exports();
+        if (!next.sending) onQueue(await api.queue());
+        setStatus(next);
+      } catch {
+        setStatus({ ...status });
+      }
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [status, onQueue]);
+
   // Returning a film to the queue can clear a warning, so check again when the list changes.
   const readyIds = ready.map((i) => i.id).join();
   useEffect(() => {
     api.exports().then(setStatus, (error: Error) => setProblem(error.message));
   }, [readyIds]);
 
+  const sends = status?.method === "api";
+  const refused = new Map(status?.refused.map((r) => [r.id, r.error]));
   const conflicts = new Set(status?.conflicts);
-  // Films that would change an existing diary entry start unticked.
-  const isChosen = (id: number) => conflicts.has(id) === switched.has(id);
+  // Films already in the diary, or that Letterboxd refused, start unticked.
+  const startsOff = (id: number) => conflicts.has(id) || refused.has(id);
+  const isChosen = (id: number) => startsOff(id) === switched.has(id);
   const chosen = ready.filter((i) => isChosen(i.id)).map((i) => i.id);
   const allChosen = chosen.length === ready.length;
   const open = status?.batches.filter((b) => b.status === "open") ?? [];
-  const done = status?.batches.filter((b) => b.status === "logged") ?? [];
+  const done = status?.batches.filter((b) => b.items.some((i) => i.result === "logged")) ?? [];
 
   return (
     <>
       {problem && <p className="problem" role="alert">{problem}</p>}
-      {open.map((batch) => (
-        <OpenBatch
-          key={batch.id}
-          batch={batch}
-          busy={busy}
-          onConfirm={(failed) => void run(() => api.confirmExport(batch.id, failed))}
-          onReturn={() => void run(() => api.returnExport(batch.id))}
-        />
-      ))}
+      {open.map((batch) =>
+        batch.method === "api" ? (
+          <Sending
+            key={batch.id}
+            batch={batch}
+            running={status!.sending}
+            stopped={status!.stopped}
+            busy={busy}
+            onContinue={() => void run(() => api.continueSending(batch.id))}
+            onReturn={() => void run(() => api.returnExport(batch.id))}
+          />
+        ) : (
+          <OpenBatch
+            key={batch.id}
+            batch={batch}
+            busy={busy}
+            onConfirm={(failed) => void run(() => api.confirmExport(batch.id, failed))}
+            onReturn={() => void run(() => api.returnExport(batch.id))}
+          />
+        ),
+      )}
 
       <section>
         <h2>
-          Ready to export <span className="count">{ready.length}</span>
+          {sends ? "Ready to send" : "Ready to export"} <span className="count">{ready.length}</span>
         </h2>
         {ready.length === 0 && <p className="muted">Films you save from the queue collect here.</p>}
         {ready.length > 1 && (
           <button
             type="button"
             className="quiet"
-            onClick={() => setSwitched(new Set(ready.map((i) => i.id).filter((id) => conflicts.has(id) !== allChosen)))}
+            onClick={() => setSwitched(new Set(ready.map((i) => i.id).filter((id) => startsOff(id) !== allChosen)))}
           >
             {allChosen ? "Choose none" : "Choose all"}
           </button>
@@ -86,7 +116,7 @@ export function Exports({ ready, onQueue, onRestore }: Props) {
               <span className="pick">
                 <input
                   type="checkbox"
-                  aria-label={`Export ${item.title}`}
+                  aria-label={`${sends ? "Send" : "Export"} ${item.title}`}
                   checked={isChosen(item.id)}
                   onChange={() => setSwitched(toggled(switched, item.id))}
                 />
@@ -102,28 +132,37 @@ export function Exports({ ready, onQueue, onRestore }: Props) {
                 Return to queue<span className="sr-only">: {item.title}</span>
               </button>
               {conflicts.has(item.id) && (
-                <p className="warning">Already in your diary on this date. Importing it would change that entry.</p>
+                <p className="warning">
+                  Already in your diary on this date. {sends ? "It won’t be sent again." : "Importing it would change that entry."}
+                </p>
               )}
+              {refused.has(item.id) && <p className="warning">Not sent. {refused.get(item.id)}</p>}
             </li>
           ))}
         </ul>
         {ready.length > 0 && (
           <>
-            <label className="check">
-              <input type="checkbox" checked={includeSpoilers} onChange={(e) => setIncludeSpoilers(e.target.checked)} />
-              Include spoiler reviews
-            </label>
-            <p className="hint">
-              The file can’t mark a review as having spoilers. Left unticked, the film is still exported and its review is
-              held back for you to add by hand.
-            </p>
+            {sends ? (
+              <p className="hint">These go straight to your Letterboxd account.</p>
+            ) : (
+              <>
+                <label className="check">
+                  <input type="checkbox" checked={includeSpoilers} onChange={(e) => setIncludeSpoilers(e.target.checked)} />
+                  Include spoiler reviews
+                </label>
+                <p className="hint">
+                  The file can’t mark a review as having spoilers. Left unticked, the film is still exported and its review is
+                  held back for you to add by hand.
+                </p>
+              </>
+            )}
             <button
               type="button"
               className="primary"
-              disabled={busy || status === null || chosen.length === 0}
+              disabled={busy || status === null || chosen.length === 0 || (sends && open.some((b) => b.method === "api"))}
               onClick={() => void run(() => api.createExport(chosen, includeSpoilers))}
             >
-              Export {films(chosen.length)}
+              {sends ? `Send ${films(chosen.length)} to Letterboxd` : `Export ${films(chosen.length)}`}
             </button>
           </>
         )}
@@ -147,13 +186,49 @@ export function Exports({ ready, onQueue, onRestore }: Props) {
                     </li>
                   ))}
                 </ul>
-                <ByHand items={logged} />
+                {batch.method === "file" && <ByHand items={logged} />}
               </details>
             );
           })}
         </section>
       )}
     </>
+  );
+}
+
+interface SendingProps {
+  batch: Batch;
+  running: boolean;
+  stopped: string | null;
+  busy: boolean;
+  onContinue: () => void;
+  onReturn: () => void;
+}
+
+function Sending({ batch, running, stopped, busy, onContinue, onReturn }: SendingProps) {
+  const left = batch.items.filter((i) => i.result === null);
+  const done = batch.items.length - left.length;
+  if (running) {
+    return (
+      <section className="batch">
+        <h2>Sending to Letterboxd</h2>
+        <p role="status">{done} of {films(batch.items.length)} done.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="batch">
+      <h2>Sending stopped</h2>
+      <p className="problem" role="alert">{stopped ?? "Sending was interrupted."}</p>
+      <p>
+        {done} of {films(batch.items.length)} done. If you continue, the app checks your diary before sending, to avoid
+        logging anything twice.
+      </p>
+      <p className="buttons">
+        <button type="button" className="primary" disabled={busy} onClick={onContinue}>Continue</button>
+        <button type="button" disabled={busy} onClick={onReturn}>Put the rest back</button>
+      </p>
+    </section>
   );
 }
 
