@@ -2,13 +2,14 @@ FROM node:22-bookworm-slim AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
 
+# better-sqlite3 includes prebuilt binaries, but its install script needs a compiler.
 FROM base AS build
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build
 
 FROM base AS deps
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 
 FROM node:22-bookworm-slim
 WORKDIR /app
