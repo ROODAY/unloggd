@@ -40,10 +40,11 @@ export function rebuildQueue(db: Db, userId: number): { uncertain: UncertainMatc
       else {
         const lastLogged = logged.dates.sort().at(-1);
         // A play the day after a logged date is taken as the same viewing.
-        const isNewer =
-          lastLogged !== undefined && lastPlay !== undefined && toLocalDate(lastPlay, timeZone) > addDays(lastLogged, 1);
+        // Plays the user could already see when they saved an entry here have been dealt with.
+        const isNew = lastPlay !== undefined && lastPlay > logged.savedAt;
+        const isNewer = lastLogged !== undefined && isNew && toLocalDate(lastPlay, timeZone) > addDays(lastLogged, 1);
         want(movieId, "main", isNewer && config?.rewatchOffers ? "pending" : "logged");
-        if (lastLogged === undefined && lastPlay !== undefined) want(movieId, "add-dates", "pending");
+        if (lastLogged === undefined && isNew) want(movieId, "add-dates", "pending");
       }
     }
     applyStatuses(tx, userId, wanted, latest);
@@ -102,6 +103,8 @@ function matchLetterboxd(tx: Tx, userId: number, movieIds: number[]) {
 
   const films = new Map<string, LetterboxdFilm>();
   for (const row of rows) {
+    // Entries submitted from here already know their film.
+    if (row.source === "app") continue;
     const filmKey = toFilmKey(row.titleKey, row.year);
     const film = films.get(filmKey);
     if (!film) films.set(filmKey, { ...row, filmKey });
@@ -110,18 +113,20 @@ function matchLetterboxd(tx: Tx, userId: number, movieIds: number[]) {
   }
   const { matches, uncertain } = matchFilms(plex, [...films.values()]);
 
-  const entries = new Map<number, { dates: string[] }>();
+  /** Dates logged per film, and when the user last saved one here. */
+  const entries = new Map<number, { dates: string[]; savedAt: number }>();
   for (const row of rows) {
-    const movieId = matches.get(toFilmKey(row.titleKey, row.year)) ?? null;
+    const movieId = row.source === "app" ? row.movieId : (matches.get(toFilmKey(row.titleKey, row.year)) ?? null);
     if (movieId !== row.movieId) {
       tx.update(letterboxdEntries).set({ movieId }).where(eq(letterboxdEntries.id, row.id)).run();
     }
     if (movieId === null) continue;
-    const entry = entries.get(movieId) ?? { dates: [] };
+    const entry = entries.get(movieId) ?? { dates: [], savedAt: 0 };
+    entry.savedAt = Math.max(entry.savedAt, row.savedAt ?? 0);
     if (row.watchedDate) entry.dates.push(row.watchedDate);
     entries.set(movieId, entry);
   }
-  return { entries, uncertain };
+  return { entries, uncertain: uncertain.filter((u) => !entries.has(u.movie.id)) };
 }
 
 function applyStatuses(

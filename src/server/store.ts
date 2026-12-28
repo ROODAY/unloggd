@@ -3,7 +3,9 @@ import { buildWatchOptions, toLocalDate } from "../shared/dates";
 import { defaultDraft, draftProblem } from "../shared/draft";
 import { plexRatingToStars } from "../shared/rating";
 import type { Draft, ItemAction, ItemSummary, QueueItem, QueueKind, QueueStatus, QueueSummary, Settings } from "../shared/types";
+import { createBatches } from "./batches";
 import type { Db } from "./db";
+import { StoreError } from "./errors";
 import {
   drafts,
   letterboxdEntries,
@@ -18,12 +20,7 @@ import {
   tags,
   users,
 } from "./schema";
-
-export class StoreError extends Error {
-  constructor(readonly statusCode: number, message: string) {
-    super(message);
-  }
-}
+import { csvSubmit } from "./submit";
 
 /** Entries that have left the app can't be edited from the queue. */
 const EDITABLE: QueueStatus[] = ["pending", "skipped", "ignored", "ready"];
@@ -220,7 +217,10 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
     return getQueue();
   }
 
-  return { userName, posterSource, getSettings, updateSettings, knownTags, getItem, getQueue, saveDraft, act, restoreSkipped };
+  return {
+    userName, posterSource, getSettings, updateSettings, knownTags, getItem, getQueue, saveDraft, act, restoreSkipped,
+    batches: createBatches(db, userId, csvSubmit, now),
+  };
 }
 
 export type Store = ReturnType<typeof createStore>;

@@ -1,13 +1,14 @@
-import { formatDate } from "../shared/dates";
 import type { ItemSummary, QueueSummary } from "../shared/types";
+import { Exports } from "./Exports";
 
 interface Props {
   queue: QueueSummary;
+  onQueue: (queue: QueueSummary) => void;
   onRestore: (item: ItemSummary) => void;
 }
 
-export function Lists({ queue, onRestore }: Props) {
-  const section = (title: string, items: ItemSummary[], empty: string, ready = false) => (
+export function Lists({ queue, onQueue, onRestore }: Props) {
+  const section = (title: string, items: ItemSummary[], empty: string) => (
     <section>
       <h2>
         {title} <span className="count">{items.length}</span>
@@ -19,12 +20,6 @@ export function Lists({ queue, onRestore }: Props) {
             <a href={`#/item/${item.id}`}>
               {item.title} {item.year && <span className="year">{item.year}</span>}
             </a>
-            {ready && (
-              <span className="muted">
-                {item.watchDate ? formatDate(item.watchDate) : "No date"}
-                {item.rating !== null && ` · ${item.rating} ★`}
-              </span>
-            )}
             <button type="button" onClick={() => onRestore(item)}>
               Return to queue<span className="sr-only">: {item.title}</span>
             </button>
@@ -37,7 +32,7 @@ export function Lists({ queue, onRestore }: Props) {
   return (
     <main className="page">
       <h1>Saved and set aside</h1>
-      {section("Ready to export", queue.ready, "Films you save from the queue collect here.", true)}
+      <Exports ready={queue.ready} onQueue={onQueue} onRestore={onRestore} />
       {section("Skipped", queue.skipped, "Nothing skipped.")}
       {section("Ignored", queue.ignored, "Nothing ignored.")}
     </main>

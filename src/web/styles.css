@@ -201,3 +201,13 @@ kbd { font: .8rem ui-monospace, monospace; background: var(--panel); border-radi
 .page input[type="file"] { background: none; color: var(--text); padding: 0; }
 nav { flex-wrap: wrap; row-gap: 0; }
 @media (max-width: 700px) { .banner { border-radius: 0; } }
+
+.pick { display: flex; gap: .7rem; align-items: center; }
+.pick a { min-width: 0; overflow-wrap: anywhere; }
+.warning { color: var(--problem); font-size: .9rem; }
+.list .warning { flex-basis: 100%; }
+.batch { background: var(--panel-dark); border-radius: 4px; padding: 1rem; }
+.batch ol { padding-left: 1.2rem; display: grid; gap: .6rem; }
+.file { display: inline-block; margin-right: .8rem; overflow-wrap: anywhere; }
+.by-hand h3 { font-size: 1rem; margin: .8rem 0 0; }
+.review-text { white-space: pre-wrap; overflow-wrap: anywhere; }

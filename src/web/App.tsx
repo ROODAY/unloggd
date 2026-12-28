@@ -262,7 +262,7 @@ export function App() {
         </main>
       )}
       {!error && ready && route === "lists" && (
-        <Lists queue={queue} onRestore={(i: ItemSummary) => void restore(i.id, false, i.title)} />
+        <Lists queue={queue} onQueue={setQueue} onRestore={(i: ItemSummary) => void restore(i.id, false, i.title)} />
       )}
       {!error && ready && route === "letterboxd" && letterboxd && (
         <LetterboxdPage

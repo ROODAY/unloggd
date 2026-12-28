@@ -55,6 +55,48 @@ export interface QueueSummary {
   ready: ItemSummary[];
 }
 
+/** Everything known about an approved entry, kept even where the submit method can't carry it. */
+export interface Submission {
+  title: string;
+  year: number | null;
+  tmdbId: number | null;
+  imdbId: string | null;
+  draft: Draft;
+  /** Leave the review out, because it has spoilers and can't be flagged. */
+  holdReview: boolean;
+}
+
+export interface BatchItem {
+  id: number;
+  /** Null while the batch is open. */
+  result: "logged" | "failed" | null;
+  title: string;
+  year: number | null;
+  watchDate: string | null;
+  like: boolean;
+  spoilerReview: string | null;
+  holdReview: boolean;
+  /** Without a TMDB or IMDb ID, Letterboxd guesses the film from its title. */
+  hasId: boolean;
+  link: string | null;
+}
+
+export interface Batch {
+  id: number;
+  /** Milliseconds. */
+  createdAt: number;
+  status: "open" | "logged" | "returned";
+  files: string[];
+  items: BatchItem[];
+}
+
+export interface ExportStatus {
+  /** Saved films already in the diary on the same date. */
+  conflicts: number[];
+  /** Newest first, without ones that were returned. */
+  batches: Batch[];
+}
+
 export interface Settings {
   /** IANA name. Null until the browser reports one on first use. */
   timeZone: string | null;

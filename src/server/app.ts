@@ -5,14 +5,15 @@ import { isValidTimeZone } from "../shared/dates";
 import { MAX_REVIEW_LENGTH } from "../shared/draft";
 import { splitTags } from "../shared/tags";
 import type { Bootstrap, Draft, ItemAction, Settings } from "../shared/types";
+import { StoreError } from "./errors";
 import { isMemberName } from "./letterboxd/feed";
 import type { LetterboxdService } from "./letterboxd/service";
 import { UploadError } from "./letterboxd/zip";
 import { PlexError } from "./plex/client";
 import type { PlexService } from "./plex/service";
 import { cookie, readCookie, SESSION_SECONDS, type Sessions } from "./sessions";
-import { StoreError, type Store } from "./store";
-import { csvFieldNotes } from "./submit";
+import type { Store } from "./store";
+import { csvSubmit } from "./submit";
 
 const draftSchema = {
   type: "object",
@@ -36,6 +37,8 @@ const idParams = {
   required: ["id"],
   properties: { id: { type: "string", pattern: "^[1-9][0-9]{0,14}$" } },
 } as const;
+
+const idList = { type: "array", maxItems: 20_000, items: { type: "integer", minimum: 1 } } as const;
 
 export interface AppOptions {
   storeFor: (userId: number) => Store;
@@ -104,7 +107,7 @@ export function buildApp(options: AppOptions) {
       demo: options.demoUserId !== undefined,
       settings: store.getSettings(),
       knownTags: store.knownTags(),
-      fieldNotes: csvFieldNotes,
+      fieldNotes: csvSubmit.fieldNotes,
     };
   });
 
@@ -203,6 +206,54 @@ export function buildApp(options: AppOptions) {
 
   app.get("/api/queue", async (request) => storeOf(request).getQueue());
   app.post("/api/queue/restore-skipped", async (request) => storeOf(request).restoreSkipped());
+
+  app.get("/api/exports", async (request) => storeOf(request).batches.status());
+
+  app.post<{ Body: { ids: number[]; includeSpoilers: boolean } }>(
+    "/api/exports",
+    {
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ids", "includeSpoilers"],
+          properties: { ids: idList, includeSpoilers: { type: "boolean" } },
+        },
+      },
+    },
+    async (request) => storeOf(request).batches.create(request.body.ids, request.body.includeSpoilers),
+  );
+
+  app.get<{ Params: { id: string; file: string } }>(
+    "/api/exports/:id/files/:file",
+    { schema: { params: { ...idParams, properties: { ...idParams.properties, file: idParams.properties.id } } } },
+    async (request, reply) => {
+      const file = storeOf(request).batches.files(Number(request.params.id))[Number(request.params.file) - 1];
+      if (!file) throw new StoreError(404, "That file doesn't exist.");
+      reply.header("Content-Disposition", `attachment; filename="${file.name}"`);
+      return reply.type("text/csv; charset=utf-8").send(file.content);
+    },
+  );
+
+  app.post<{ Params: { id: string }; Body: { failed: number[] } }>(
+    "/api/exports/:id/confirm",
+    {
+      schema: {
+        params: idParams,
+        body: { type: "object", additionalProperties: false, required: ["failed"], properties: { failed: idList } },
+      },
+    },
+    async (request) => {
+      const { batches } = storeOf(request);
+      batches.confirm(Number(request.params.id), request.body.failed);
+      auth?.letterboxd.rebuild(userId(request));
+      return batches.status();
+    },
+  );
+
+  app.post<{ Params: { id: string } }>("/api/exports/:id/return", { schema: { params: idParams } }, async (request) =>
+    storeOf(request).batches.giveBack(Number(request.params.id)),
+  );
 
   app.get<{ Params: { id: string } }>("/api/items/:id", { schema: { params: idParams } }, async (request) =>
     storeOf(request).getItem(Number(request.params.id)),
