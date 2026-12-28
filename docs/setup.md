@@ -1,6 +1,6 @@
 # Setup guide
 
-You need Docker with Compose 2.24 or later, and a Plex account.
+You need Docker Engine 25 or later with Compose 2.24 or later, and a Plex account.
 
 ## Install
 
@@ -14,14 +14,14 @@ Next, open the Letterboxd page and upload your account export, so films you've a
 
 ## Settings
 
-Copy `.env.example` to `.env`, edit it, and run `docker compose up -d` again. The [README](../README.md#settings) explains each one. Leave out `PORT`, `HOST` and `DATA_DIR`, which the container sets itself. To use another port, change the first `3414` under `ports` in `compose.yaml`.
+Copy `.env.example` to `.env`, edit it, and run `docker compose up -d` again. The [README](../README.md#settings) explains each one. Leave out `PORT`, `HOST` and `DATA_DIR`, which the container sets itself. To use another port, set `HOST_PORT`.
 
 ## Use it from other devices
 
 By default only the computer running it can connect. Anyone who can open the app can sign in with their own Plex account, and each person only sees their own films.
 
-- **On your home network:** change the port line in `compose.yaml` to `"3414:3414"`, then open `http://<that computer's address>:3414`. This isn't encrypted, so only do it on a network you trust.
-- **From anywhere:** put it behind a reverse proxy with HTTPS, such as Caddy, and set `PUBLIC_URL` to its address. The proxy can use the default port line if it runs on the same computer. With Caddy, this is all it needs:
+- **On your home network:** set `BIND_ADDRESS=0.0.0.0` in `.env`, run `docker compose up -d`, then open `http://<that computer's address>:3414`. This isn't encrypted, so only do it on a network you trust.
+- **From anywhere:** put it behind a reverse proxy with HTTPS, such as Caddy, and set `PUBLIC_URL` to its address. If the proxy runs on the same computer, leave `BIND_ADDRESS` out. With Caddy, this is all it needs:
 
       films.example.com {
           reverse_proxy 127.0.0.1:3414
@@ -29,27 +29,38 @@ By default only the computer running it can connect. Anyone who can open the app
 
 ## Back up
 
-The `data` volume holds the database and `secret.key`, the key that unlocks stored sign-ins. Stop the app first so the copy is complete:
+The `data` volume holds the database and `secret.key`, the key that unlocks stored sign-ins. Stop the app first so the copy is complete, and use a new folder name every time:
 
     docker compose stop
-    docker compose cp app:/data ./backup
+    docker compose cp app:/data ./backup-2026-12-28
     docker compose start
 
-Anyone with both files can use the stored sign-ins, so keep the backup private.
+If the folder already exists, Docker puts the new copy inside it, and restoring would bring back the old one. Check that `unlogged.db` is directly inside the new folder.
 
-To restore a backup into a new install:
+Keep a copy of `.env` too, if you have one. If you set `ENCRYPTION_KEY`, it's only in there. Anyone with these files can use the stored sign-ins, so keep them private.
 
+## Restore
+
+**This replaces everything in the app with the backup.** Check that the backup folder has `unlogged.db` directly inside it, and put your `.env` back first if you had one. Then, with your folder's name:
+
+    docker compose down --volumes
     docker compose create
-    docker compose cp ./backup/. app:/data
+    docker compose cp ./backup-2026-12-28/. app:/data
     docker compose run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_OVERRIDE app chown -R node:node /data
     docker compose up -d
 
 ## Update
 
-Back up first, because updates can change the database. Then:
+Back up first, because updates can change the database. Note the version you have, in case you need to go back:
+
+    git rev-parse --short HEAD
+
+Then:
 
     git pull
     docker compose up -d --build
+
+To undo an update, run `git checkout <the version you noted>` and `docker compose build`, then restore the backup. An older version may not work with a newer database. Run `git checkout main` before you next update.
 
 ## If something's wrong
 

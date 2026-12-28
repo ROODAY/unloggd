@@ -3,8 +3,8 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      # Only this computer can connect. See docs/setup.md to use it from other devices.
-      - "127.0.0.1:3414:3414"
+      # Only this computer can connect, unless .env says otherwise. See docs/setup.md.
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3414}:3414"
     env_file:
       - path: .env
         required: false
