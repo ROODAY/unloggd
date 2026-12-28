@@ -35,7 +35,7 @@ The `data` volume holds the database and `secret.key`, the key that unlocks stor
     docker compose cp app:/data ./backup-2026-12-28
     docker compose start
 
-If the folder already exists, Docker puts the new copy inside it, and restoring would bring back the old one. Check that `unlogged.db` is directly inside the new folder.
+If the folder already exists, Docker puts the new copy inside it, and restoring would bring back the old one. Check that `unlogged.db` is directly inside the new folder. Keep every file in it: recent changes are often in `unlogged.db-wal`, not `unlogged.db`.
 
 Keep a copy of `.env` too, if you have one. If you set `ENCRYPTION_KEY`, it's only in there. Anyone with these files can use the stored sign-ins, so keep them private.
 
