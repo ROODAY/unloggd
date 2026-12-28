@@ -45,43 +45,33 @@ export function TagInput({ tags, known, text, onText, onChange }: Props) {
 
   return (
     <div className="tags">
-      <div className="tag-box">
-        {tags.map((tag) => (
-          <span className="chip" key={tag}>
-            {tag}
-            <button type="button" aria-label={`Remove tag ${tag}`} onClick={() => onChange(tags.filter((t) => t !== tag))}>
-              ×
-            </button>
-          </span>
-        ))}
-        <input
-          id="tags"
-          type="text"
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={suggestions.length > 0}
-          aria-controls={id}
-          aria-activedescendant={suggestions[active] ? `${id}-${active}` : undefined}
-          autoComplete="off"
-          autoCapitalize="none"
-          enterKeyHint="done"
-          maxLength={200}
-          placeholder={tags.length === 0 ? "Add a tag" : ""}
-          value={text}
-          onKeyDown={onKeyDown}
-          onChange={(e) => {
-            const value = e.target.value;
-            setOpen(true);
-            setActive(-1);
-            if (value.includes(",")) commit(value);
-            else onText(value);
-          }}
-          onBlur={() => {
-            setOpen(false);
-            if (text.trim()) commit(text);
-          }}
-        />
-      </div>
+      <input
+        id="tags"
+        type="text"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={suggestions.length > 0}
+        aria-controls={id}
+        aria-activedescendant={suggestions[active] ? `${id}-${active}` : undefined}
+        autoComplete="off"
+        autoCapitalize="none"
+        enterKeyHint="done"
+        maxLength={200}
+        placeholder="eg. film club"
+        value={text}
+        onKeyDown={onKeyDown}
+        onChange={(e) => {
+          const value = e.target.value;
+          setOpen(true);
+          setActive(-1);
+          if (value.includes(",")) commit(value);
+          else onText(value);
+        }}
+        onBlur={() => {
+          setOpen(false);
+          if (text.trim()) commit(text);
+        }}
+      />
       <ul id={id} role="listbox" aria-label="Tag suggestions" className="suggestions" hidden={suggestions.length === 0}>
         {suggestions.map((tag, i) => (
           <li
@@ -97,6 +87,18 @@ export function TagInput({ tags, known, text, onText, onChange }: Props) {
           </li>
         ))}
       </ul>
+      {tags.length > 0 && (
+        <div className="chips">
+          {tags.map((tag) => (
+            <span className="chip" key={tag}>
+              {tag}
+              <button type="button" aria-label={`Remove tag ${tag}`} onClick={() => onChange(tags.filter((t) => t !== tag))}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
