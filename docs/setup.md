@@ -14,7 +14,7 @@ Next, open the Letterboxd page and upload your account export, so films you've a
 
 ## Settings
 
-Copy `.env.example` to `.env`, edit it, and run `docker compose up -d` again. The [README](../README.md#settings) explains each one. Leave out `PORT`, `HOST` and `DATA_DIR`, which the container sets itself. To use another port, set `HOST_PORT`.
+Copy `.env.example` to `.env`, edit it, and run `docker compose up -d` again. The comments in it and the [README](../README.md#settings) explain each one. Leave out `PORT`, `HOST` and `DATA_DIR`, which the container sets itself. To use another port, set `HOST_PORT`, and use it in place of 3414 in the rest of this guide.
 
 ## Use it from other devices
 

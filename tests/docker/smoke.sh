@@ -9,6 +9,7 @@ status() { curl -s -o /dev/null -w '%{http_code}' "$url$1"; }
 expect() { [ "$2" = "$3" ] || { echo "FAILED: $1: wanted '$3', got '$2'"; docker compose logs app; exit 1; }; echo "ok: $1"; }
 key() { docker compose exec -T app sha256sum /data/secret.key; }
 
+rm -rf backup-1 backup-2
 docker compose up -d --build --wait --wait-timeout 60
 expect "health" "$(status /api/health)" 200
 expect "the page loads" "$(curl -s "$url/" | grep -c '<div id="root">')" 1
@@ -25,7 +26,7 @@ docker compose stop
 [ "$SECONDS" -lt 8 ] || { echo "FAILED: took ${SECONDS}s to stop"; exit 1; }
 echo "ok: stops promptly"
 docker compose cp app:/data ./backup-1
-docker compose start
+docker compose up -d --wait --wait-timeout 60
 docker compose exec -T app touch /data/newer
 docker compose stop
 docker compose cp app:/data ./backup-2
