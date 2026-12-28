@@ -43,9 +43,9 @@ describe("watch options", () => {
     expect(buildWatchOptions(plays, null, "Asia/Tokyo")).toHaveLength(3);
   });
 
-  it("offers the marked date only without play history", () => {
+  it("offers the last-viewed date only without play history", () => {
     const marked = at("2026-11-30T18:20:00Z");
-    expect(buildWatchOptions([], marked, "UTC")).toEqual([{ date: "2026-11-30", kind: "marked" }]);
+    expect(buildWatchOptions([], marked, "UTC")).toEqual([{ date: "2026-11-30", kind: "unsure" }]);
     expect(buildWatchOptions([at("2026-01-01T12:00:00Z")], marked, "UTC")).toHaveLength(1);
     expect(buildWatchOptions([], null, "UTC")).toEqual([]);
   });
@@ -57,7 +57,7 @@ describe("watched before", () => {
     { date: "2025-02-14", kind: "played" as const },
   ];
   const known = { watchOptions: options, letterboxdDates: [] };
-  const settings = { timeZone: "UTC", tagEnabled: true, tagName: "unlogged" };
+  const settings = { timeZone: "UTC", tagEnabled: true, tagName: "unlogged", rewatchOffers: true, letterboxdUser: null };
 
   it("is on only when an earlier watch is known", () => {
     expect(hasEarlierWatch("2026-12-13", options, [])).toBe(true);
@@ -76,7 +76,7 @@ describe("watched before", () => {
 
   it("does not prefill a marked-watched date", () => {
     const draft = defaultDraft({
-      watchOptions: [{ date: "2026-11-30", kind: "marked" }],
+      watchOptions: [{ date: "2026-11-30", kind: "unsure" }],
       letterboxdDates: [],
       rating: null,
       settings: { ...settings, tagEnabled: false },

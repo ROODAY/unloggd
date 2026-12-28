@@ -186,7 +186,10 @@ export async function startFakePlex(servers: FakeServer[], user = { id: 4242, us
   await app.listen({ port: 0, host: "127.0.0.1" });
   const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
   const urls: PlexUrls = { clients: url, plexTv: url, auth: `${url}/auth` };
-  return { state, urls, close: () => app.close() };
+  return { state, urls, close: () => {
+    app.server.closeAllConnections();
+    return app.close();
+  } };
 }
 
 export type FakePlex = Awaited<ReturnType<typeof startFakePlex>>;

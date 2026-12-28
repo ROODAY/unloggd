@@ -18,6 +18,9 @@ export const settings = sqliteTable("settings", {
   timeZone: text("time_zone"),
   tagEnabled: integer("tag_enabled", { mode: "boolean" }).notNull(),
   tagName: text("tag_name").notNull(),
+  rewatchOffers: integer("rewatch_offers", { mode: "boolean" }).notNull().default(true),
+  letterboxdUser: text("letterboxd_user"),
+  exportImportedAt: integer("export_imported_at"),
 });
 
 export const movies = sqliteTable("movies", {
@@ -60,12 +63,20 @@ export const plexStates = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.movieId] })],
 );
 
+/** What the user already has on Letterboxd: one row per diary entry, or one undated row per film. */
 export const letterboxdEntries = sqliteTable(
   "letterboxd_entries",
   {
     id: integer("id").primaryKey(),
     userId: userId(),
-    movieId: movieId(),
+    /** The Plex film this was matched to, if any. Worked out again on every sync. */
+    movieId: integer("movie_id").references(() => movies.id, { onDelete: "set null" }),
+    source: text("source").$type<"export" | "feed" | "app">().notNull().default("export"),
+    title: text("title").notNull().default(""),
+    titleKey: text("title_key").notNull().default(""),
+    year: integer("year"),
+    tmdbId: integer("tmdb_id"),
+    uri: text("uri"),
     watchedDate: text("watched_date"),
     rating: real("rating"),
   },

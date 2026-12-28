@@ -30,7 +30,8 @@ export function SettingsPage({ boot, sync, onSaved, onLibrary }: Props) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     try {
-      const saved = await api.updateSettings({ ...form, timeZone: form.timeZone ?? "UTC" });
+      const { timeZone, tagEnabled, tagName, rewatchOffers } = form;
+      const saved = await api.updateSettings({ timeZone: timeZone ?? "UTC", tagEnabled, tagName, rewatchOffers });
       setForm(saved);
       onSaved(saved);
       setMessage({ ok: true, text: "Settings saved." });
@@ -71,6 +72,17 @@ export function SettingsPage({ boot, sync, onSaved, onLibrary }: Props) {
             Makes everything logged from here easy to find. Others may see it on your Letterboxd entries. Films you’ve
             already edited keep the tags they have.
           </p>
+        </div>
+        <div className="field">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.rewatchOffers}
+              onChange={(e) => edit({ rewatchOffers: e.target.checked })}
+            />
+            Offer rewatches
+          </label>
+          <p className="hint">Brings back a film from your diary when Plex shows you played it again later.</p>
         </div>
         <button type="submit" className="primary">
           Save settings

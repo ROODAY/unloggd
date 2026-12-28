@@ -40,18 +40,22 @@ export function isCalendarDate(value: string): boolean {
 
 /**
  * Dates to offer for a film, most recent first, one per calendar day.
- * The marked-watched date is only offered when there is no play history.
+ * Plex's last-viewed date is only offered when there is no play history.
  */
 export function buildWatchOptions(
   playedAt: number[],
-  markedAt: number | null,
+  lastViewedAt: number | null,
   timeZone: string,
 ): WatchOption[] {
   if (playedAt.length === 0) {
-    return markedAt === null ? [] : [{ date: toLocalDate(markedAt, timeZone), kind: "marked" }];
+    return lastViewedAt === null ? [] : [{ date: toLocalDate(lastViewedAt, timeZone), kind: "unsure" }];
   }
   const dates = new Set(playedAt.map((at) => toLocalDate(at, timeZone)));
   return [...dates].sort().reverse().map((date) => ({ date, kind: "played" }));
+}
+
+export function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 /** Whether Plex or Letterboxd shows a watch before the selected date. */
