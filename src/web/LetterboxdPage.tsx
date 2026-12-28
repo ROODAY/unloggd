@@ -4,7 +4,7 @@ import { api } from "./api";
 
 /** Shown above the queue until an export has been added. */
 export function LetterboxdNotice({ status }: { status: LetterboxdStatus }) {
-  if (status.exportImportedAt === null) {
+  if (status.exportImportedAt === null && !status.api?.lastReadAt) {
     return (
       <p className="banner">
         This queue includes films you may have already logged. <a href="#/letterboxd">Add your Letterboxd export</a> to
@@ -16,13 +16,14 @@ export function LetterboxdNotice({ status }: { status: LetterboxdStatus }) {
 }
 
 interface Props {
+  connectFailed: boolean;
   status: LetterboxdStatus;
   settings: Settings;
   onSettings: (settings: Settings) => void;
   onChange: (status: LetterboxdStatus) => Promise<void>;
 }
 
-export function LetterboxdPage({ status, settings, onSettings, onChange }: Props) {
+export function LetterboxdPage({ connectFailed, status, settings, onSettings, onChange }: Props) {
   const [member, setMember] = useState(settings.letterboxdUser ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -35,6 +36,16 @@ export function LetterboxdPage({ status, settings, onSettings, onChange }: Props
     } catch (error) {
       setProblem((error as Error).message);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connect() {
+    setBusy(true);
+    try {
+      location.href = (await api.connectLetterboxd()).url;
+    } catch (error) {
+      setProblem((error as Error).message);
       setBusy(false);
     }
   }
@@ -61,6 +72,39 @@ export function LetterboxdPage({ status, settings, onSettings, onChange }: Props
         <p className="problem" role="alert">
           {problem}
         </p>
+      )}
+
+      {status.api && (
+        <section>
+          <h2>Your account</h2>
+          {connectFailed && !status.api.username && (
+            <p className="problem" role="alert">Your account wasn’t connected. Try again.</p>
+          )}
+          {status.api.error && <p className="problem">{status.api.error}</p>}
+          {status.api.username ? (
+            <p>
+              Connected as {status.api.username}. Films you save can be sent straight to Letterboxd.
+              {status.api.lastReadAt &&
+                ` Read ${new Date(status.api.lastReadAt * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Films: ${status.films}, diary entries: ${status.diaryEntries}.`}
+            </p>
+          ) : (
+            <p>Connect on Letterboxd’s own page to leave out what you’ve logged and send films without a file.</p>
+          )}
+          <p className="hint">This is new and hasn’t been tested with real Letterboxd accounts.</p>
+          <p className="buttons">
+            {(!status.api.username || status.api.error) && (
+              <button type="button" className="primary" disabled={busy} onClick={() => void connect()}>
+                Connect Letterboxd
+              </button>
+            )}
+            {status.api.username && (
+              <>
+                <button type="button" disabled={busy} onClick={() => void run(api.readLetterboxd)}>Check for new entries</button>
+                <button type="button" disabled={busy} onClick={() => void run(api.disconnectLetterboxd)}>Disconnect</button>
+              </>
+            )}
+          </p>
+        </section>
       )}
 
       <section>

@@ -4,7 +4,7 @@ Finds films you've watched on Plex but haven't logged on Letterboxd, and lets yo
 
 Not affiliated with or endorsed by Letterboxd or Plex.
 
-**Status:** early development. You can sign in with Plex, leave out what's already on Letterboxd, work through your queue, and export it as a file to import on Letterboxd.
+**Status:** early development. You can sign in with Plex, leave out what's already on Letterboxd, work through your queue, and export it as a file to import on Letterboxd. Sending through Letterboxd's API is built but off, and untested.
 
 ## Run it
 
@@ -29,7 +29,7 @@ On the Letterboxd page, upload the zip from Letterboxd's [data settings](https:/
 
 - Films already on Letterboxd leave the queue. A play more than a day after your last diary date comes back as a rewatch, which you can turn off in Settings.
 - Films on Letterboxd with no diary date go to "Add dates" when Plex has one.
-- Films match by TMDB ID when the feed gives one, or by exact title and year. Near matches are listed on the Letterboxd page and left out of the queue. To do: settle them by TMDB ID if Letterboxd approves API access, or by asking you if not.
+- Films match by TMDB ID when the feed gives one, or by exact title and year. Near matches are listed on the Letterboxd page and left out of the queue. The API settles them by TMDB ID. To do: ask you about them if Letterboxd doesn't approve access.
 
 ## Exporting
 
@@ -42,6 +42,19 @@ Films you save collect on the Saved page. Nothing reaches Letterboxd until you i
 The file can't carry Likes or mark a review as having spoilers. Reviews with spoilers are held back unless you include them, and the app lists what to add by hand. Without a date, tags and "watched before" are left out too. Everything stays saved in the app.
 
 The files follow Letterboxd's [import format](https://letterboxd.com/about/importing-data/), not a spreadsheet's. Avoid opening them in one: text starting with `=` could run as a formula.
+
+## Letterboxd API (off by default, untested)
+
+The app can send films straight to Letterboxd and read what you've already logged. **It has only been tested against a stand-in, never the real API,** because access is still pending. [docs/letterboxd-api.md](docs/letterboxd-api.md) lists what it calls and what Letterboxd's documentation leaves open.
+
+You need your own API key from Letterboxd. Register `<your address>/api/letterboxd/connect/return` as the redirect address, then set:
+
+- `LETTERBOXD_API`: `1` to turn it on.
+- `LETTERBOXD_CLIENT_ID` and `LETTERBOXD_CLIENT_SECRET`: your key. The secret stays on the server.
+- `LETTERBOXD_TOKEN_URL`: optional. A token service that holds the secret instead, so `LETTERBOXD_CLIENT_SECRET` can be left out.
+- `LETTERBOXD_AUTHORIZE_URL`: optional. Replaces the address of Letterboxd's approval page.
+
+Each person then connects their own account on the Letterboxd page. Saved films get a Send button instead of an export, and nothing is sent until you press it. Films go one at a time. If Letterboxd doesn't confirm one, sending stops, and continuing checks your diary first to avoid logging it twice. Disconnect to go back to exporting files.
 
 ## Settings
 

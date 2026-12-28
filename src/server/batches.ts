@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { titleKey } from "../shared/titles";
 import type { Batch, ExportStatus, Submission } from "../shared/types";
 import type { Db } from "./db";
 import { StoreError } from "./errors";
+import { buildCsvFiles } from "./letterboxd/importCsv";
 import { batches, batchItems, drafts, letterboxdEntries, movies, queueItems } from "./schema";
 import type { SubmitMethod } from "./submit";
 
@@ -43,7 +44,7 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
   }
 
   function files(id: number) {
-    return method.files(findBatch(id).items.map((i) => i.data));
+    return buildCsvFiles(findBatch(id).items.map((i) => i.data));
   }
 
   function describe(id: number): Batch {
@@ -52,7 +53,8 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
       id,
       createdAt: batch.createdAt,
       status: batch.status,
-      files: batch.status === "open" ? files(id).map((f) => f.name) : [],
+      method: batch.method,
+      files: batch.status === "open" && batch.method === "file" ? files(id).map((f) => f.name) : [],
       items: items.map(({ id, result, data }) => ({
         id,
         result,
@@ -70,7 +72,46 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
 
   function status(): ExportStatus {
     const all = db.select().from(batches).where(eq(batches.userId, userId)).orderBy(desc(batches.id)).all();
-    return { conflicts: conflicts(), batches: all.filter((b) => b.status !== "returned").map((b) => describe(b.id)) };
+    return {
+      conflicts: conflicts(),
+      batches: all.filter((b) => b.status !== "returned").map((b) => describe(b.id)),
+      method: method.kind,
+      refused: refused(),
+      sending: false,
+      stopped: null,
+    };
+  }
+
+  /** Why Letterboxd refused each film, until the user changes it. */
+  function refused(): ExportStatus["refused"] {
+    const reasons = new Map<number, string>();
+    const rows = db
+      .select({ id: queueItems.id, error: batchItems.error })
+      .from(batchItems)
+      .innerJoin(queueItems, eq(queueItems.id, batchItems.queueItemId))
+      .innerJoin(drafts, and(eq(drafts.queueItemId, queueItems.id), eq(drafts.updatedAt, batchItems.savedAt)))
+      .where(and(eq(queueItems.userId, userId), eq(queueItems.status, "ready"), eq(batchItems.result, "failed")))
+      .orderBy(asc(batchItems.id))
+      .all();
+    for (const { id, error } of rows) if (error !== null) reasons.set(id, error);
+    return [...reasons].map(([id, error]) => ({ id, error }));
+  }
+
+  function addLogged({ movieId, savedAt, data }: typeof batchItems.$inferSelect) {
+    db.insert(letterboxdEntries)
+      .values({
+        userId,
+        movieId,
+        source: "app",
+        title: data.title,
+        titleKey: titleKey(data.title),
+        year: data.year,
+        tmdbId: data.tmdbId,
+        watchedDate: data.draft.addToDiary ? data.draft.watchDate : null,
+        rating: data.draft.rating,
+        savedAt: Math.floor(savedAt / 1000),
+      })
+      .run();
   }
 
   function setStatus(ids: (number | null)[], next: "ready" | "exported" | "logged") {
@@ -90,7 +131,11 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
       if (entries.length !== unique.length) {
         throw new StoreError(409, "Some of these films have changed since this page loaded. Reload and try again.");
       }
-      const { id } = db.insert(batches).values({ userId, createdAt: now() }).returning().get();
+      const unfinished = and(eq(batches.userId, userId), eq(batches.status, "open"), eq(batches.method, "api"));
+      if (method.kind === "api" && db.select().from(batches).where(unfinished).get()) {
+        throw new StoreError(409, "Finish sending the last films first.");
+      }
+      const { id } = db.insert(batches).values({ userId, createdAt: now(), method: method.kind }).returning().get();
       for (const { id: queueItemId, movie, draft, savedAt } of entries) {
         const data: Submission = {
           title: movie.title,
@@ -98,7 +143,7 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
           tmdbId: movie.tmdbId,
           imdbId: movie.imdbId,
           draft,
-          holdReview: draft.spoilers && draft.review.trim() !== "" && !includeSpoilers,
+          holdReview: !method.flagsSpoilers && draft.spoilers && draft.review.trim() !== "" && !includeSpoilers,
         };
         db.insert(batchItems).values({ batchId: id, queueItemId, movieId: movie.id, savedAt, data }).run();
       }
@@ -107,16 +152,17 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
     });
   }
 
-  function openBatch(id: number) {
+  function openBatch(id: number, kind?: SubmitMethod["kind"]) {
     const found = findBatch(id);
     if (found.batch.status !== "open") throw new StoreError(409, "That export is already finished.");
+    if (kind && found.batch.method !== kind) throw new StoreError(409, "That doesn't apply to this export.");
     return found;
   }
 
   /** The user has checked the import. Films listed in `failed` go back to the ready list. */
   function confirm(id: number, failed: number[]): ExportStatus {
     return db.transaction(() => {
-      const { items } = openBatch(id);
+      const { items } = openBatch(id, "file");
       const known = new Set(items.map((i) => i.id));
       if (failed.some((f) => !known.has(f))) throw new StoreError(422, "That film isn't in this export.");
       const imported = items.filter((i) => !failed.includes(i.id));
@@ -126,22 +172,7 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
         const result = failed.includes(item.id) ? "failed" : "logged";
         db.update(batchItems).set({ result }).where(eq(batchItems.id, item.id)).run();
       }
-      for (const { movieId, savedAt, data } of imported) {
-        db.insert(letterboxdEntries)
-          .values({
-            userId,
-            movieId,
-            source: "app",
-            title: data.title,
-            titleKey: titleKey(data.title),
-            year: data.year,
-            tmdbId: data.tmdbId,
-            watchedDate: data.draft.addToDiary ? data.draft.watchDate : null,
-            rating: data.draft.rating,
-            savedAt: Math.floor(savedAt / 1000),
-          })
-          .run();
-      }
+      imported.forEach(addLogged);
       setStatus(imported.map((i) => i.queueItemId), "logged");
       setStatus(items.filter((i) => failed.includes(i.id)).map((i) => i.queueItemId), "ready");
       db.update(batches).set({ status: "logged" }).where(eq(batches.id, id)).run();
@@ -149,15 +180,51 @@ export function createBatches(db: Db, userId: number, method: SubmitMethod, now:
     });
   }
 
-  /** The import didn't happen. Everything goes back to the ready list. */
+  /** Puts everything that hasn't been logged back in the ready list. */
   function giveBack(id: number): ExportStatus {
     return db.transaction(() => {
       const { items } = openBatch(id);
-      setStatus(items.map((i) => i.queueItemId), "ready");
-      db.update(batches).set({ status: "returned" }).where(eq(batches.id, id)).run();
+      const left = items.filter((i) => i.result === null);
+      setStatus(left.map((i) => i.queueItemId), "ready");
+      const untouched = left.length === items.length;
+      if (!untouched) db.delete(batchItems).where(and(eq(batchItems.batchId, id), isNull(batchItems.result))).run();
+      db.update(batches).set({ status: untouched ? "returned" : "logged" }).where(eq(batches.id, id)).run();
       return status();
     });
   }
 
-  return { status, create, confirm, giveBack, files };
+  /** What's left to send in a batch for the API. */
+  function unsent(id: number): PendingItem[] {
+    return openBatch(id, "api").items.filter((i) => i.result === null);
+  }
+
+  function findItem(itemId: number) {
+    const item = db.select().from(batchItems).where(eq(batchItems.id, itemId)).get();
+    if (!item) throw new StoreError(404, "That film isn't in this export.");
+    return { item, items: openBatch(item.batchId, "api").items };
+  }
+
+  /** Recorded before sending, so a crash or lost answer can't lead to a second entry. */
+  function setAttempted(itemId: number, attempted: boolean) {
+    findItem(itemId);
+    db.update(batchItems).set({ attemptedAt: attempted ? now() : null }).where(eq(batchItems.id, itemId)).run();
+  }
+
+  /** Records what happened to one sent film. A refused one goes back to the ready list. */
+  function finish(itemId: number, error: string | null) {
+    db.transaction(() => {
+      const { item, items } = findItem(itemId);
+      db.update(batchItems).set({ result: error === null ? "logged" : "failed", error }).where(eq(batchItems.id, itemId)).run();
+      if (error === null) addLogged(item);
+      setStatus([item.queueItemId], error === null ? "logged" : "ready");
+      if (items.every((i) => i.id === itemId || i.result !== null)) {
+        db.update(batches).set({ status: "logged" }).where(eq(batches.id, item.batchId)).run();
+      }
+    });
+  }
+
+  return { status, create, confirm, giveBack, files, unsent, setAttempted, finish };
 }
+
+export type PendingItem = typeof batchItems.$inferSelect;
+export type Batches = ReturnType<typeof createBatches>;

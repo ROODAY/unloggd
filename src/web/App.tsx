@@ -74,6 +74,7 @@ export function App() {
   useEffect(() => sessionStorage.setItem("visited", JSON.stringify(visited.slice(-200))), [visited]);
 
   const onDatesPage = route === "dates";
+  const onLetterboxdPage = route === "letterboxd" || route === "letterboxd/failed";
   const onQueuePage = route === "" || onDatesPage || route.startsWith("item/");
   const activeList = queue ? (onDatesPage ? queue.addDates : queue.pending) : [];
   const routeId = route.startsWith("item/") ? Number(route.slice(5)) : null;
@@ -178,7 +179,7 @@ export function App() {
       current.kind === "add-dates" ? `${q.addDates.length} left without a date` : `${q.pending.length} left in the queue`;
     const status = (["ready", "skipped", "ignored"] as const).find((s) => q[s].some((i) => i.id === current.id));
     if (!status) return left;
-    return `${{ ready: "Ready to export", skipped: "Skipped", ignored: "Ignored" }[status]} · ${left}`;
+    return `${{ ready: "Saved", skipped: "Skipped", ignored: "Ignored" }[status]} · ${left}`;
   }
 
   const readyCount = queue?.ready.length ?? 0;
@@ -218,7 +219,7 @@ export function App() {
         {link("#/", onQueuePage && !onDatesPage, "Queue")}
         {queue && (queue.addDates.length > 0 || onDatesPage) && link("#/dates", onDatesPage, `Add dates (${queue.addDates.length})`)}
         {link("#/lists", route === "lists", `Saved${readyCount ? ` (${readyCount})` : ""}`)}
-        {boot && !boot.demo && link("#/letterboxd", route === "letterboxd", "Letterboxd")}
+        {boot && !boot.demo && link("#/letterboxd", onLetterboxdPage, "Letterboxd")}
         {link("#/settings", route === "settings", "Settings")}
       </nav>
 
@@ -248,7 +249,7 @@ export function App() {
         <main className="page">
           <h1>{onDatesPage ? "No dates left to add" : "You’re all caught up"}</h1>
           <p>
-            {queue.ready.length} ready to export, {queue.skipped.length} skipped.
+            {queue.ready.length} saved, {queue.skipped.length} skipped.
           </p>
           <p className="buttons">
             {queue.skipped.length > 0 && (
@@ -264,8 +265,9 @@ export function App() {
       {!error && ready && route === "lists" && (
         <Lists queue={queue} onQueue={setQueue} onRestore={(i: ItemSummary) => void restore(i.id, false, i.title)} />
       )}
-      {!error && ready && route === "letterboxd" && letterboxd && (
+      {!error && ready && onLetterboxdPage && letterboxd && (
         <LetterboxdPage
+          connectFailed={route === "letterboxd/failed"}
           status={letterboxd}
           settings={boot.settings}
           onSettings={(settings) => setBoot({ ...boot, settings })}

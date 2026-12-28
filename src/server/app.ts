@@ -4,16 +4,18 @@ import Fastify, { type FastifyRequest } from "fastify";
 import { isValidTimeZone } from "../shared/dates";
 import { MAX_REVIEW_LENGTH } from "../shared/draft";
 import { splitTags } from "../shared/tags";
-import type { Bootstrap, Draft, ItemAction, Settings } from "../shared/types";
+import type { Bootstrap, Draft, ExportStatus, ItemAction, LetterboxdStatus, Settings } from "../shared/types";
 import { StoreError } from "./errors";
+import { LetterboxdApiError } from "./letterboxd/apiClient";
+import type { LetterboxdApiService } from "./letterboxd/apiService";
 import { isMemberName } from "./letterboxd/feed";
 import type { LetterboxdService } from "./letterboxd/service";
 import { UploadError } from "./letterboxd/zip";
 import { PlexError } from "./plex/client";
 import type { PlexService } from "./plex/service";
+import { newToken } from "./secrets";
 import { cookie, readCookie, SESSION_SECONDS, type Sessions } from "./sessions";
 import type { Store } from "./store";
-import { csvSubmit } from "./submit";
 
 const draftSchema = {
   type: "object",
@@ -44,7 +46,8 @@ export interface AppOptions {
   storeFor: (userId: number) => Store;
   /** Fixed user for sample data. When set, there is no sign-in. */
   demoUserId?: number;
-  auth?: { plex: PlexService; letterboxd: LetterboxdService; sessions: Sessions };
+  /** `api` is left out unless Letterboxd API access is turned on. */
+  auth?: { plex: PlexService; letterboxd: LetterboxdService; sessions: Sessions; api?: LetterboxdApiService };
   /** Address people use to reach the app, needed behind a reverse proxy. */
   publicUrl?: string;
   staticDir?: string;
@@ -52,6 +55,7 @@ export interface AppOptions {
 
 const SESSION_COOKIE = "session";
 const SIGN_IN_COOKIE = "plex_sign_in";
+const CONNECT_COOKIE = "letterboxd_connect";
 
 export function buildApp(options: AppOptions) {
   const { auth, storeFor } = options;
@@ -91,6 +95,7 @@ export function buildApp(options: AppOptions) {
   app.setErrorHandler((error: Error & { statusCode?: number; validation?: unknown }, _request, reply) => {
     if (error instanceof StoreError) return reply.code(error.statusCode).send({ error: error.message });
     if (error instanceof UploadError) return reply.code(422).send({ error: error.message });
+    if (error instanceof LetterboxdApiError) return reply.code(502).send({ error: error.message });
     if (error instanceof PlexError) return reply.code(502).send({ error: error.message });
     if (error.validation) return reply.code(400).send({ error: "That change has an invalid value." });
     const status = error.statusCode ?? 500;
@@ -107,16 +112,68 @@ export function buildApp(options: AppOptions) {
       demo: options.demoUserId !== undefined,
       settings: store.getSettings(),
       knownTags: store.knownTags(),
-      fieldNotes: csvSubmit.fieldNotes,
+      fieldNotes: store.fieldNotes,
     };
   });
 
   if (auth) registerAuth(auth);
 
-  function registerAuth({ plex, letterboxd, sessions }: NonNullable<AppOptions["auth"]>) {
+  function exportStatus(request: FastifyRequest): ExportStatus {
+    return { ...storeOf(request).batches.status(), ...auth?.api?.sendStatus(userId(request)) };
+  }
+
+  function registerAuth({ plex, letterboxd, sessions, api }: NonNullable<AppOptions["auth"]>) {
+    const address = (request: FastifyRequest, path: string) =>
+      new URL(path, options.publicUrl ?? `http://${request.headers.host}`).href;
+    const letterboxdStatus = (id: number): LetterboxdStatus => ({ ...letterboxd.status(id), api: api?.status(id) ?? null });
+    if (api) registerApi(api);
+
+    function registerApi(api: LetterboxdApiService) {
+      const RETURN_PATH = "/api/letterboxd/connect/return";
+
+      app.post("/api/letterboxd/connect", async (request, reply) => {
+        api.requireIdle(userId(request));
+        const state = newToken();
+        reply.header("Set-Cookie", cookie(CONNECT_COOKIE, state, 15 * 60, secure));
+        return { url: api.connectUrl(state, address(request, RETURN_PATH)) };
+      });
+
+      // Letterboxd sends the browser back here. The cookie proves this browser asked for it.
+      app.get<{ Querystring: Record<string, unknown> }>(RETURN_PATH, async (request, reply) => {
+        const id = userId(request);
+        const { code, state } = request.query;
+        reply.header("Set-Cookie", cookie(CONNECT_COOKIE, "", 0, secure));
+        const asked = readCookie(request.headers.cookie, CONNECT_COOKIE);
+        if (!asked || state !== asked || typeof code !== "string") return reply.redirect("/#/letterboxd/failed");
+        try {
+          await api.connect(id, code, address(request, RETURN_PATH));
+        } catch (error) {
+          if (!(error instanceof LetterboxdApiError)) throw error;
+          return reply.redirect("/#/letterboxd/failed");
+        }
+        return reply.redirect("/#/letterboxd");
+      });
+
+      app.post("/api/letterboxd/disconnect", async (request) => {
+        const id = userId(request);
+        api.disconnect(id);
+        return letterboxdStatus(id);
+      });
+
+      app.post("/api/letterboxd/read", async (request) => {
+        const id = userId(request);
+        await api.read(id);
+        return letterboxdStatus(id);
+      });
+
+      app.post<{ Params: { id: string } }>("/api/exports/:id/continue", { schema: { params: idParams } }, async (request) => {
+        void api.send(userId(request), storeOf(request).batches, Number(request.params.id));
+        return exportStatus(request);
+      });
+    }
+
     app.post("/api/auth/plex", async (request, reply) => {
-      const origin = options.publicUrl ?? `http://${request.headers.host}`;
-      const started = await plex.startSignIn(new URL("/api/auth/plex/return", origin).href);
+      const started = await plex.startSignIn(address(request, "/api/auth/plex/return"));
       if (!started) throw new StoreError(429, "Too many people are signing in right now. Try again in a few minutes.");
       reply.header("Set-Cookie", cookie(SIGN_IN_COOKIE, started.secret, 15 * 60, secure));
       return { url: started.url };
@@ -149,17 +206,17 @@ export function buildApp(options: AppOptions) {
     app.addContentTypeParser("application/zip", { parseAs: "buffer", bodyLimit: 20 * 1024 * 1024 }, (_request, body, done) =>
       done(null, body),
     );
-    app.get("/api/letterboxd", async (request) => letterboxd.status(userId(request)));
+    app.get("/api/letterboxd", async (request) => letterboxdStatus(userId(request)));
     app.post<{ Body: Buffer }>("/api/letterboxd/export", { bodyLimit: 20 * 1024 * 1024 }, async (request) => {
       const id = userId(request);
       if (!Buffer.isBuffer(request.body)) throw new StoreError(415, "Upload the zip file from Letterboxd.");
       letterboxd.importExport(id, request.body);
-      return letterboxd.status(id);
+      return letterboxdStatus(id);
     });
     app.post("/api/letterboxd/feed", async (request) => {
       const id = userId(request);
       await letterboxd.refreshFeed(id);
-      return letterboxd.status(id);
+      return letterboxdStatus(id);
     });
     app.get("/api/sync", async (request) => plex.status(userId(request)));
     app.post("/api/sync", async (request) => {
@@ -207,7 +264,7 @@ export function buildApp(options: AppOptions) {
   app.get("/api/queue", async (request) => storeOf(request).getQueue());
   app.post("/api/queue/restore-skipped", async (request) => storeOf(request).restoreSkipped());
 
-  app.get("/api/exports", async (request) => storeOf(request).batches.status());
+  app.get("/api/exports", async (request) => exportStatus(request));
 
   app.post<{ Body: { ids: number[]; includeSpoilers: boolean } }>(
     "/api/exports",
@@ -221,7 +278,12 @@ export function buildApp(options: AppOptions) {
         },
       },
     },
-    async (request) => storeOf(request).batches.create(request.body.ids, request.body.includeSpoilers),
+    async (request) => {
+      const { batches } = storeOf(request);
+      const created = batches.create(request.body.ids, request.body.includeSpoilers);
+      if (created.method === "api") void auth?.api?.send(userId(request), batches, created.batches[0]!.id);
+      return exportStatus(request);
+    },
   );
 
   app.get<{ Params: { id: string; file: string } }>(
@@ -247,13 +309,15 @@ export function buildApp(options: AppOptions) {
       const { batches } = storeOf(request);
       batches.confirm(Number(request.params.id), request.body.failed);
       auth?.letterboxd.rebuild(userId(request));
-      return batches.status();
+      return exportStatus(request);
     },
   );
 
-  app.post<{ Params: { id: string } }>("/api/exports/:id/return", { schema: { params: idParams } }, async (request) =>
-    storeOf(request).batches.giveBack(Number(request.params.id)),
-  );
+  app.post<{ Params: { id: string } }>("/api/exports/:id/return", { schema: { params: idParams } }, async (request) => {
+    auth?.api?.requireIdle(userId(request));
+    storeOf(request).batches.giveBack(Number(request.params.id));
+    return exportStatus(request);
+  });
 
   app.get<{ Params: { id: string } }>("/api/items/:id", { schema: { params: idParams } }, async (request) =>
     storeOf(request).getItem(Number(request.params.id)),

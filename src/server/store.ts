@@ -20,7 +20,7 @@ import {
   tags,
   users,
 } from "./schema";
-import { csvSubmit } from "./submit";
+import { csvSubmit, type SubmitMethod } from "./submit";
 
 /** Entries that have left the app can't be edited from the queue. */
 const EDITABLE: QueueStatus[] = ["pending", "skipped", "ignored", "ready"];
@@ -33,7 +33,7 @@ const NEXT_STATUS: Record<ItemAction, QueueStatus> = {
 };
 
 /** All reads and writes for one user. Every query is scoped by that user's ID. */
-export function createStore(db: Db, userId: number, now: () => number = () => Date.now()) {
+export function createStore(db: Db, userId: number, now: () => number = () => Date.now(), method: SubmitMethod = csvSubmit) {
   function getSettings(): Settings {
     const row = db.select().from(settings).where(eq(settings.userId, userId)).get();
     if (!row) throw new StoreError(404, "Settings not found.");
@@ -219,7 +219,8 @@ export function createStore(db: Db, userId: number, now: () => number = () => Da
 
   return {
     userName, posterSource, getSettings, updateSettings, knownTags, getItem, getQueue, saveDraft, act, restoreSkipped,
-    batches: createBatches(db, userId, csvSubmit, now),
+    fieldNotes: method.fieldNotes,
+    batches: createBatches(db, userId, method, now),
   };
 }
 

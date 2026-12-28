@@ -4,6 +4,8 @@ import { APP } from "../config/app";
 import { buildApp } from "./app";
 import { openDb } from "./db";
 import { DEMO_USER_ID, seedDemoIfEmpty } from "./demo";
+import { LetterboxdApiClient, readApiConfig } from "./letterboxd/apiClient";
+import { LetterboxdApiService } from "./letterboxd/apiService";
 import { LetterboxdService } from "./letterboxd/service";
 import { PlexAccountClient } from "./plex/client";
 import { PlexService } from "./plex/service";
@@ -28,9 +30,11 @@ async function startReal(port: number) {
   const vault = createVault(loadKey(dataDir(), process.env.ENCRYPTION_KEY));
   const letterboxd = new LetterboxdService(db);
   const plex = new PlexService(db, vault, new PlexAccountClient(), (id) => letterboxd.rebuild(id), { allowHttp: process.env.PLEX_ALLOW_HTTP === "1" });
+  const apiConfig = readApiConfig(process.env);
+  const api = apiConfig && new LetterboxdApiService(db, vault, new LetterboxdApiClient(apiConfig), letterboxd);
   const app = buildApp({
-    storeFor: (id) => createStore(db, id),
-    auth: { plex, letterboxd, sessions: createSessions(db) },
+    storeFor: (id) => createStore(db, id, Date.now, api?.methodFor(id)),
+    auth: { plex, letterboxd, sessions: createSessions(db), ...(api && { api }) },
     ...(process.env.PUBLIC_URL && { publicUrl: process.env.PUBLIC_URL }),
     staticDir,
   });
@@ -40,6 +44,7 @@ async function startReal(port: number) {
   const syncEveryone = async () => {
     await plex.syncAll();
     await letterboxd.refreshAll();
+    await api?.readAll();
   };
   const run = () => void syncEveryone().catch((error: unknown) => console.error("Scheduled sync failed:", error));
   setInterval(run, minutes * 60_000);

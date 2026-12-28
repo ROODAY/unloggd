@@ -22,6 +22,12 @@ export class LetterboxdService {
     this.uncertain.set(userId, rebuildQueue(this.db, userId).uncertain);
   }
 
+  /** Replaces what the API gave last time. */
+  saveApiEntries(userId: number, entries: LetterboxdEntry[]) {
+    this.replace(userId, "api", entries);
+    this.rebuild(userId);
+  }
+
   /** Replaces anything from an earlier export. */
   importExport(userId: number, zip: Buffer) {
     const data = readExport(zip);
@@ -57,7 +63,7 @@ export class LetterboxdService {
     for (const { id } of members) await this.refreshFeed(id);
   }
 
-  status(userId: number): LetterboxdStatus {
+  status(userId: number): Omit<LetterboxdStatus, "api"> {
     const config = this.db.select().from(settings).where(eq(settings.userId, userId)).get();
     const rows = this.db.select().from(letterboxdEntries).where(eq(letterboxdEntries.userId, userId)).all();
     const films = (list: typeof rows) => new Set(list.map((r) => `${r.titleKey}|${r.year}`)).size;
@@ -80,7 +86,7 @@ export class LetterboxdService {
     return this.uncertain.get(userId)!;
   }
 
-  private replace(userId: number, source: "export" | "feed", entries: LetterboxdEntry[], also?: () => void) {
+  private replace(userId: number, source: "export" | "feed" | "api", entries: LetterboxdEntry[], also?: () => void) {
     this.db.transaction((tx) => {
       tx.delete(letterboxdEntries).where(and(eq(letterboxdEntries.userId, userId), eq(letterboxdEntries.source, source))).run();
       for (const entry of entries) {
