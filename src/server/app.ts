@@ -1,10 +1,13 @@
 import { existsSync } from "node:fs";
 import fastifyStatic from "@fastify/static";
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import { isValidTimeZone } from "../shared/dates";
 import { MAX_REVIEW_LENGTH } from "../shared/draft";
 import { splitTags } from "../shared/tags";
 import type { Bootstrap, Draft, ItemAction, Settings } from "../shared/types";
+import { PlexError } from "./plex/client";
+import type { PlexService } from "./plex/service";
+import { cookie, readCookie, SESSION_SECONDS, type Sessions } from "./sessions";
 import { StoreError, type Store } from "./store";
 import { csvFieldNotes } from "./submit";
 
@@ -31,44 +34,165 @@ const idParams = {
   properties: { id: { type: "string", pattern: "^[1-9][0-9]{0,14}$" } },
 } as const;
 
-export function buildApp(store: Store, options: { staticDir?: string } = {}) {
+export interface AppOptions {
+  storeFor: (userId: number) => Store;
+  /** Fixed user for sample data. When set, there is no sign-in. */
+  demoUserId?: number;
+  auth?: { plex: PlexService; sessions: Sessions };
+  /** Address people use to reach the app, needed behind a reverse proxy. */
+  publicUrl?: string;
+  staticDir?: string;
+}
+
+const SESSION_COOKIE = "session";
+const SIGN_IN_COOKIE = "plex_sign_in";
+
+export function buildApp(options: AppOptions) {
+  const { auth, storeFor } = options;
+  const secure = options.publicUrl?.startsWith("https:") ?? false;
+  const publicHost = options.publicUrl ? new URL(options.publicUrl).host : null;
+
   // Reject wrong types and unknown fields rather than quietly converting or dropping them.
   const app = Fastify({ ajv: { customOptions: { coerceTypes: false, removeAdditional: false } } });
 
-  app.addHook("onSend", async (_request, reply) => {
+  const sessionToken = (request: FastifyRequest) => readCookie(request.headers.cookie, SESSION_COOKIE);
+
+  function userId(request: FastifyRequest): number {
+    const id = options.demoUserId ?? auth?.sessions.userId(sessionToken(request)) ?? null;
+    if (id === null) throw new StoreError(401, "Sign in to continue.");
+    return id;
+  }
+  const storeOf = (request: FastifyRequest) => storeFor(userId(request));
+
+  // Browsers send Origin with every request that changes something, so other sites are refused.
+  app.addHook("onRequest", async (request) => {
+    const { origin, host } = request.headers;
+    if (request.method === "GET" || request.method === "HEAD" || !origin) return;
+    const from = URL.canParse(origin) ? new URL(origin).host : null;
+    if (from === null || (from !== host && from !== publicHost)) throw new StoreError(403, "Request refused.");
+  });
+
+  app.addHook("onSend", async (request, reply) => {
     reply.header(
       "Content-Security-Policy",
       "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
     );
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
+    if (!reply.hasHeader("Cache-Control") && request.url.startsWith("/api/")) reply.header("Cache-Control", "no-store");
   });
 
   app.setErrorHandler((error: Error & { statusCode?: number; validation?: unknown }, _request, reply) => {
     if (error instanceof StoreError) return reply.code(error.statusCode).send({ error: error.message });
+    if (error instanceof PlexError) return reply.code(502).send({ error: error.message });
     if (error.validation) return reply.code(400).send({ error: "That change has an invalid value." });
     const status = error.statusCode ?? 500;
     if (status >= 500) console.error(error);
     return reply.code(status).send({ error: status >= 500 ? "Something went wrong on the server." : error.message });
   });
 
-  app.get("/api/bootstrap", async (): Promise<Bootstrap> => ({
-    settings: store.getSettings(),
-    knownTags: store.knownTags(),
-    fieldNotes: csvFieldNotes,
-  }));
+  app.get("/api/health", async () => ({ ok: true }));
 
-  app.get("/api/queue", async () => store.getQueue());
-  app.post("/api/queue/restore-skipped", async () => store.restoreSkipped());
+  app.get("/api/bootstrap", async (request): Promise<Bootstrap> => {
+    const store = storeOf(request);
+    return {
+      userName: store.userName(),
+      demo: options.demoUserId !== undefined,
+      settings: store.getSettings(),
+      knownTags: store.knownTags(),
+      fieldNotes: csvFieldNotes,
+    };
+  });
+
+  if (auth) registerAuth(auth);
+
+  function registerAuth({ plex, sessions }: NonNullable<AppOptions["auth"]>) {
+    app.post("/api/auth/plex", async (request, reply) => {
+      const origin = options.publicUrl ?? `http://${request.headers.host}`;
+      const started = await plex.startSignIn(new URL("/api/auth/plex/return", origin).href);
+      if (!started) throw new StoreError(429, "Too many people are signing in right now. Try again in a few minutes.");
+      reply.header("Set-Cookie", cookie(SIGN_IN_COOKIE, started.secret, 15 * 60, secure));
+      return { url: started.url };
+    });
+
+    // Plex sends the browser back here once the user has approved or cancelled.
+    app.get("/api/auth/plex/return", async (request, reply) => {
+      const secret = readCookie(request.headers.cookie, SIGN_IN_COOKIE);
+      let id: number | null = null;
+      try {
+        id = secret ? await plex.finishSignIn(secret) : null;
+      } catch (error) {
+        if (!(error instanceof PlexError)) throw error;
+      }
+      if (id === null) return reply.redirect("/#/sign-in-failed");
+      sessions.end(sessionToken(request));
+      reply.header("Set-Cookie", [
+        cookie(SESSION_COOKIE, sessions.create(id), SESSION_SECONDS, secure),
+        cookie(SIGN_IN_COOKIE, "", 0, secure),
+      ]);
+      return reply.redirect("/");
+    });
+
+    app.post("/api/auth/sign-out", async (request, reply) => {
+      sessions.end(sessionToken(request));
+      reply.header("Set-Cookie", cookie(SESSION_COOKIE, "", 0, secure));
+      return { ok: true };
+    });
+
+    app.get("/api/sync", async (request) => plex.status(userId(request)));
+    app.post("/api/sync", async (request) => {
+      const id = userId(request);
+      void plex.sync(id);
+      return plex.status(id);
+    });
+
+    app.patch<{ Params: { id: string }; Body: { included: boolean } }>(
+      "/api/libraries/:id",
+      {
+        schema: {
+          params: idParams,
+          body: {
+            type: "object",
+            additionalProperties: false,
+            required: ["included"],
+            properties: { included: { type: "boolean" } },
+          },
+        },
+      },
+      async (request) => {
+        const id = userId(request);
+        if (!plex.setLibrary(id, Number(request.params.id), request.body.included)) {
+          throw new StoreError(404, "That library isn't yours.");
+        }
+        return plex.status(id);
+      },
+    );
+
+    app.get<{ Params: { id: string } }>("/api/items/:id/poster", { schema: { params: idParams } }, async (request, reply) => {
+      const id = userId(request);
+      const source = storeFor(id).posterSource(Number(request.params.id));
+      const image = source ? await plex.poster(id, source).catch(() => null) : null;
+      const type = image?.headers.get("content-type")?.split(";")[0] ?? "";
+      if (!image || !/^image\/(jpeg|png|webp)$/.test(type)) {
+        await image?.body?.cancel();
+        throw new StoreError(404, "No poster.");
+      }
+      reply.header("Cache-Control", "private, max-age=604800");
+      return reply.type(type).send(Buffer.from(await image.arrayBuffer()));
+    });
+  }
+
+  app.get("/api/queue", async (request) => storeOf(request).getQueue());
+  app.post("/api/queue/restore-skipped", async (request) => storeOf(request).restoreSkipped());
 
   app.get<{ Params: { id: string } }>("/api/items/:id", { schema: { params: idParams } }, async (request) =>
-    store.getItem(Number(request.params.id)),
+    storeOf(request).getItem(Number(request.params.id)),
   );
 
   app.put<{ Params: { id: string }; Body: Draft }>(
     "/api/items/:id/draft",
     { schema: { params: idParams, body: draftSchema } },
-    async (request) => store.saveDraft(Number(request.params.id), request.body),
+    async (request) => storeOf(request).saveDraft(Number(request.params.id), request.body),
   );
 
   app.post<{ Params: { id: string }; Body: { action: ItemAction; draft?: Draft } }>(
@@ -84,7 +208,7 @@ export function buildApp(store: Store, options: { staticDir?: string } = {}) {
         },
       },
     },
-    async (request) => store.act(Number(request.params.id), request.body.action, request.body.draft),
+    async (request) => storeOf(request).act(Number(request.params.id), request.body.action, request.body.draft),
   );
 
   app.patch<{ Body: Partial<Settings> }>(
@@ -112,7 +236,7 @@ export function buildApp(store: Store, options: { staticDir?: string } = {}) {
         if (names.length !== 1) throw new StoreError(422, "Enter one tag, without commas.");
         patch.tagName = names[0]!;
       }
-      return store.updateSettings(patch);
+      return storeOf(request).updateSettings(patch);
     },
   );
 

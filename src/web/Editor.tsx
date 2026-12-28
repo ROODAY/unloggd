@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { formatDate, toLocalDate } from "../shared/dates";
 import { MAX_REVIEW_LENGTH, draftProblem, withDate } from "../shared/draft";
 import { addTags } from "../shared/tags";
@@ -47,7 +47,7 @@ export function Editor({ item, boot, position, canGoBack, onQueue, onDone, onBac
   const saver = useRef<DraftSaver | null>(null);
   const today = toLocalDate(Math.floor(Date.now() / 1000), boot.settings.timeZone ?? "UTC");
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const current = new DraftSaver(
       item.id,
       async (d) => onQueue(await api.saveDraft(item.id, d)),
@@ -141,10 +141,10 @@ export function Editor({ item, boot, position, canGoBack, onQueue, onDone, onBac
     }
   };
   const latestOnKey = useRef(onKey);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestOnKey.current = onKey;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const listener = (event: KeyboardEvent) => latestOnKey.current(event);
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);

@@ -1,4 +1,5 @@
 import { APP } from "../config/app";
+import { titleKey } from "../shared/titles";
 import type { Db } from "./db";
 import * as t from "./schema";
 
@@ -53,7 +54,7 @@ export function seedDemo(db: Db) {
     DEMO_MOVIES.forEach((movie, index) => {
       const id = index + 1;
       const owner = { userId: DEMO_USER_ID, movieId: id };
-      tx.insert(t.movies).values({ id, title: movie.title, year: movie.year }).run();
+      tx.insert(t.movies).values({ id, title: movie.title, year: movie.year, titleKey: titleKey(movie.title) }).run();
       for (const play of movie.plays ?? []) {
         tx.insert(t.plexWatches).values({ ...owner, viewedAt: seconds(play) }).run();
       }

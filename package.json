@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "tsx scripts/dev.ts",
+    "demo": "tsx scripts/dev.ts --demo",
     "build": "vite build",
     "start": "tsx src/server/main.ts",
     "demo:reset": "tsx scripts/reset-demo.ts",

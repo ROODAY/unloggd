@@ -11,7 +11,7 @@ export const test = base.extend<{ fresh: void }, { server: { db: Db; url: string
   server: [
     async ({}, use) => {
       const db = openDb(":memory:");
-      const app = buildApp(createStore(db, DEMO_USER_ID), { staticDir: path.resolve("dist") });
+      const app = buildApp({ storeFor: (id) => createStore(db, id), demoUserId: DEMO_USER_ID, staticDir: path.resolve("dist") });
       await app.listen({ port: 0, host: "127.0.0.1" });
       await use({ db, url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}` });
       await app.close();

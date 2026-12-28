@@ -4,6 +4,8 @@ import type { Draft, QueueStatus } from "../shared/types";
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey(),
   name: text("name").notNull(),
+  /** plex.tv account ID. Null only for the sample-data user. */
+  plexId: integer("plex_id").unique(),
 });
 
 const userId = () =>
@@ -24,7 +26,9 @@ export const movies = sqliteTable("movies", {
   year: integer("year"),
   tmdbId: integer("tmdb_id"),
   imdbId: text("imdb_id"),
-});
+  /** Normalised title, for matching films that have no ID. */
+  titleKey: text("title_key").notNull().default(""),
+}, (t) => [index("movies_tmdb").on(t.tmdbId), index("movies_imdb").on(t.imdbId), index("movies_title").on(t.titleKey, t.year)]);
 
 const movieId = () =>
   integer("movie_id")
@@ -34,8 +38,19 @@ const movieId = () =>
 /** Plays from Plex history. `viewedAt` is raw Unix seconds; convert it only for display. */
 export const plexWatches = sqliteTable(
   "plex_watches",
-  { id: integer("id").primaryKey(), userId: userId(), movieId: movieId(), viewedAt: integer("viewed_at").notNull() },
-  (t) => [uniqueIndex("plex_watches_unique").on(t.userId, t.movieId, t.viewedAt)],
+  {
+    id: integer("id").primaryKey(),
+    userId: userId(),
+    movieId: movieId(),
+    viewedAt: integer("viewed_at").notNull(),
+    libraryId: integer("library_id").references(() => libraries.id, { onDelete: "set null" }),
+    /** Server and history ID in Plex, so a play is never imported twice. */
+    sourceKey: text("source_key"),
+  },
+  (t) => [
+    uniqueIndex("plex_watches_unique").on(t.userId, t.movieId, t.viewedAt),
+    uniqueIndex("plex_watches_source").on(t.userId, t.sourceKey),
+  ],
 );
 
 /** Watched state and rating, kept apart from history because manual marks create no plays. */
@@ -86,3 +101,78 @@ export const drafts = sqliteTable("drafts", {
   data: text("data", { mode: "json" }).$type<Draft>().notNull(),
   updatedAt: integer("updated_at").notNull(),
 });
+
+/** One browser signed in as one user. Only a hash of the cookie is kept. */
+export const sessions = sqliteTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: userId(),
+  expiresAt: integer("expires_at").notNull(),
+});
+
+/** A Plex sign-in that has been started but not finished. */
+export const loginAttempts = sqliteTable("login_attempts", {
+  tokenHash: text("token_hash").primaryKey(),
+  pinId: integer("pin_id").notNull(),
+  /** Encrypted device identity, including its private key. */
+  identity: text("identity").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+});
+
+export const plexConnections = sqliteTable("plex_connections", {
+  userId: userId().primaryKey(),
+  /** Encrypted. Plex ties token refresh to a device, so every sign-in has its own identity. */
+  identity: text("identity").notNull(),
+  token: text("token").notNull(),
+  lastSyncedAt: integer("last_synced_at"),
+  error: text("error"),
+});
+
+export const plexServers = sqliteTable(
+  "plex_servers",
+  {
+    id: integer("id").primaryKey(),
+    userId: userId(),
+    machineId: text("machine_id").notNull(),
+    name: text("name").notNull(),
+    owned: integer("owned", { mode: "boolean" }).notNull(),
+    /** Last address that worked, and the encrypted token for this server. */
+    uri: text("uri"),
+    token: text("token").notNull(),
+    /** Newest play seen, so later syncs only ask for what's new. */
+    historyCursor: integer("history_cursor"),
+    lastSyncedAt: integer("last_synced_at"),
+    error: text("error"),
+  },
+  (t) => [uniqueIndex("plex_servers_unique").on(t.userId, t.machineId)],
+);
+
+export const libraries = sqliteTable(
+  "libraries",
+  {
+    id: integer("id").primaryKey(),
+    serverId: integer("server_id")
+      .notNull()
+      .references(() => plexServers.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    title: text("title").notNull(),
+    included: integer("included", { mode: "boolean" }).notNull(),
+  },
+  (t) => [uniqueIndex("libraries_unique").on(t.serverId, t.key)],
+);
+
+/** Watched films as each server lists them. */
+export const plexItems = sqliteTable(
+  "plex_items",
+  {
+    id: integer("id").primaryKey(),
+    libraryId: integer("library_id")
+      .notNull()
+      .references(() => libraries.id, { onDelete: "cascade" }),
+    ratingKey: text("rating_key").notNull(),
+    movieId: movieId(),
+    thumb: text("thumb"),
+    rating: real("rating"),
+    lastViewedAt: integer("last_viewed_at"),
+  },
+  (t) => [uniqueIndex("plex_items_unique").on(t.libraryId, t.ratingKey), index("plex_items_movie").on(t.movieId)],
+);

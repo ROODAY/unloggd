@@ -28,7 +28,7 @@ export type FieldNotes = Partial<Record<"like" | "spoilers" | "undated", string>
 export interface QueueItem {
   id: number;
   status: QueueStatus;
-  movie: { id: number; title: string; year: number | null };
+  movie: { id: number; title: string; year: number | null; hasPoster: boolean };
   watchOptions: WatchOption[];
   letterboxdDates: string[];
   draft: Draft;
@@ -57,7 +57,26 @@ export interface Settings {
   tagName: string;
 }
 
+export interface LibraryInfo {
+  id: number;
+  title: string;
+  server: string;
+  included: boolean;
+}
+
+export interface SyncStatus {
+  running: boolean;
+  /** Unix seconds. */
+  lastSyncedAt: number | null;
+  error: string | null;
+  servers: { name: string; error: string | null }[];
+  libraries: LibraryInfo[];
+}
+
 export interface Bootstrap {
+  userName: string;
+  /** True when running on made-up sample data, with no sign-in. */
+  demo: boolean;
   settings: Settings;
   knownTags: string[];
   fieldNotes: FieldNotes;
